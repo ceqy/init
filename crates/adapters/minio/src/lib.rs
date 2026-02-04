@@ -5,11 +5,17 @@
 //! - 对象上传/下载
 //! - 预签名 URL
 //! - 健康检查
+//! - 指数退避重试
+//! - 分片上传
 
 mod client;
 mod config;
 mod health;
+mod multipart;
+mod retry;
 
 pub use client::*;
 pub use config::*;
 pub use health::*;
+pub use multipart::*;
+pub use retry::*;
