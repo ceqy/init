@@ -1,0 +1,31 @@
+[package]
+name = "adapter-minio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# Internal crates
+errors = { workspace = true }
+
+# S3/MinIO client
+rust-s3 = { version = "0.35", default-features = false, features = ["tokio-rustls-tls"] }
+
+# Async
+tokio = { workspace = true }
+async-trait = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+
+# Utils
+bytes = "1.5"
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true }

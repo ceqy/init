@@ -16,6 +16,10 @@ members = [
     "crates/adapters/kafka",
     "crates/adapters/email",
     "crates/adapters/vault",
+    "crates/adapters/minio",
+    "crates/adapters/elasticsearch",
+    "crates/adapters/etcd",
+    "crates/adapters/rabbitmq",
     "bootstrap",
     "gateway",
     "services/*",
@@ -135,6 +139,10 @@ adapter-clickhouse = { path = "crates/adapters/clickhouse" }
 adapter-kafka = { path = "crates/adapters/kafka" }
 adapter-email = { path = "crates/adapters/email" }
 adapter-vault = { path = "crates/adapters/vault" }
+adapter-minio = { path = "crates/adapters/minio" }
+adapter-elasticsearch = { path = "crates/adapters/elasticsearch" }
+adapter-etcd = { path = "crates/adapters/etcd" }
+adapter-rabbitmq = { path = "crates/adapters/rabbitmq" }
 bootstrap = { path = "bootstrap" }
 
 # ============================================
