@@ -20,6 +20,7 @@ members = [
     "crates/adapters/elasticsearch",
     "crates/adapters/etcd",
     "crates/adapters/rabbitmq",
+    "crates/adapters/alertmanager",
     "bootstrap",
     "gateway",
     "services/*",
@@ -72,9 +73,16 @@ dotenvy = { version = "0.15" }
 thiserror = { version = "2.0" }
 anyhow = { version = "1.0" }
 
-# Tracingjx
+# Tracing
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-loki = { version = "0.2" }
+
+# OpenTelemetry
+opentelemetry = { version = "0.27" }
+opentelemetry_sdk = { version = "0.27", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.27", features = ["tonic"] }
+tracing-opentelemetry = { version = "0.28" }
 
 # Metrics
 metrics = { version = "0.24" }
@@ -143,6 +151,7 @@ adapter-minio = { path = "crates/adapters/minio" }
 adapter-elasticsearch = { path = "crates/adapters/elasticsearch" }
 adapter-etcd = { path = "crates/adapters/etcd" }
 adapter-rabbitmq = { path = "crates/adapters/rabbitmq" }
+adapter-alertmanager = { path = "crates/adapters/alertmanager" }
 bootstrap = { path = "bootstrap" }
 
 # ============================================

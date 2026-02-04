@@ -1,5 +1,13 @@
 //! telemetry - 可观测性库
 
+pub mod loki;
+pub mod tracing;
+
+pub use crate::tracing::{
+    init_tracing_json_with_otlp, init_tracing_with_otlp, shutdown_tracer, OtlpConfig,
+};
+pub use opentelemetry_sdk::trace::TracerProvider as SdkTracerProvider;
+
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// 初始化 tracing
