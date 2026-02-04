@@ -3,6 +3,9 @@
 pub mod loki;
 pub mod tracing;
 
+pub use crate::loki::{
+    create_loki_layer, init_tracing_json_with_loki, init_tracing_with_loki, LokiConfig,
+};
 pub use crate::tracing::{
     init_tracing_json_with_otlp, init_tracing_with_otlp, shutdown_tracer, OtlpConfig,
 };

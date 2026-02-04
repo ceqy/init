@@ -55,6 +55,8 @@ pub use interceptor::*;
 pub use metrics::*;
 pub use reflection::*;
 pub use retry::*;
-pub use runtime::*;
+pub use runtime::{
+    init_runtime, shutdown_runtime, shutdown_signal, RuntimeConfig, RuntimeResources,
+};
 pub use shutdown::*;
 pub use starter::{ServiceConfig, run, run_server, run_with_services};

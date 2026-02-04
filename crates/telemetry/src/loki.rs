@@ -1,7 +1,7 @@
 //! Loki 日志推送模块
 
 use tracing_loki::url::Url;
-use tracing_subscriber::Layer;
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer};
 
 /// Loki 配置
 #[derive(Debug, Clone)]
@@ -33,4 +33,39 @@ where
         .expect("Invalid environment label")
         .build_url(url)
         .expect("Failed to build Loki layer")
+}
+
+/// 初始化带 Loki 的 tracing（开发环境）
+///
+/// 返回 BackgroundTask handle，调用方需要 spawn 到 tokio runtime
+pub fn init_tracing_with_loki(log_level: &str, config: &LokiConfig) -> tokio::task::JoinHandle<()> {
+    let (loki_layer, task) = create_loki_layer(config);
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(log_level));
+
+    tracing_subscriber::registry()
+        .with(loki_layer)
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer())
+        .init();
+
+    tokio::spawn(task)
+}
+
+/// 初始化带 Loki 的 JSON tracing（生产环境）
+///
+/// 返回 BackgroundTask handle，调用方需要 spawn 到 tokio runtime
+pub fn init_tracing_json_with_loki(
+    log_level: &str,
+    config: &LokiConfig,
+) -> tokio::task::JoinHandle<()> {
+    let (loki_layer, task) = create_loki_layer(config);
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(log_level));
+
+    tracing_subscriber::registry()
+        .with(loki_layer)
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().json())
+        .init();
+
+    tokio::spawn(task)
 }
