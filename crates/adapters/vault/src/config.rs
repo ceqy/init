@@ -2,30 +2,87 @@
 
 use serde::Deserialize;
 
+/// 支持的环境类型
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Environment {
+    /// 开发环境
+    Dev,
+    /// 预发布环境
+    Staging,
+    /// 生产环境
+    Prod,
+}
+
+impl Environment {
+    /// 从字符串解析环境类型
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "dev" | "development" => Some(Self::Dev),
+            "staging" | "stage" => Some(Self::Staging),
+            "prod" | "production" => Some(Self::Prod),
+            _ => None,
+        }
+    }
+
+    /// 获取环境名称（用于路径）
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Staging => "staging",
+            Self::Prod => "prod",
+        }
+    }
+
+    /// 从 APP_ENV 环境变量获取当前环境
+    pub fn from_env() -> Self {
+        std::env::var("APP_ENV")
+            .ok()
+            .and_then(|s| Self::from_str(&s))
+            .unwrap_or(Self::Dev)
+    }
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        Self::Dev
+    }
+}
+
+impl std::fmt::Display for Environment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
 /// Vault client configuration
 #[derive(Debug, Clone, Deserialize)]
 pub struct VaultConfig {
     /// Vault server endpoint
     pub endpoint: String,
-    
+
     /// AppRole role ID for authentication
     pub role_id: String,
-    
+
     /// AppRole secret ID for authentication
     pub secret_id: String,
-    
+
     /// KV secrets engine mount path
     #[serde(default = "default_mount_path")]
     pub mount_path: String,
-    
+
+    /// 当前环境 (dev/staging/prod)
+    #[serde(default)]
+    pub environment: Environment,
+
     /// Connection timeout in seconds
     #[serde(default = "default_connection_timeout")]
     pub connection_timeout_secs: u64,
-    
+
     /// Request timeout in seconds
     #[serde(default = "default_request_timeout")]
     pub request_timeout_secs: u64,
-    
+
     /// Maximum retry attempts
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
@@ -47,6 +104,14 @@ fn default_max_retries() -> u32 {
     3
 }
 
+impl VaultConfig {
+    /// 获取带环境前缀的密钥路径
+    /// 例如: "infra/database/postgresql" -> "dev/infra/database/postgresql"
+    pub fn env_path(&self, path: &str) -> String {
+        format!("{}/{}", self.environment.as_str(), path)
+    }
+}
+
 impl Default for VaultConfig {
     fn default() -> Self {
         Self {
@@ -54,6 +119,7 @@ impl Default for VaultConfig {
             role_id: String::new(),
             secret_id: String::new(),
             mount_path: default_mount_path(),
+            environment: Environment::from_env(),
             connection_timeout_secs: default_connection_timeout(),
             request_timeout_secs: default_request_timeout(),
             max_retries: default_max_retries(),
@@ -84,6 +150,12 @@ impl VaultConfigBuilder {
         self
     }
     
+    /// Set environment
+    pub fn with_environment(mut self, env: Environment) -> Self {
+        self.config.environment = env;
+        self
+    }
+
     /// Set mount path
     pub fn with_mount_path(mut self, mount_path: impl Into<String>) -> Self {
         self.config.mount_path = mount_path.into();
