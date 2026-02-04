@@ -12,8 +12,8 @@ serde = { workspace = true , features = ["derive"]}
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
-# 核心依赖：用于请求 Vault API
-reqwest = { workspace = true, features = ["json"] }
+# Vault 客户端适配器
+adapter-vault = { path = "../adapters/vault" }
 # 用于处理异步运行时
 tokio = { workspace = true, features = ["rt", "macros"] }
 

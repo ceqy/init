@@ -78,9 +78,36 @@ async fn test_vault_config_loading() {
                     println!("📊 Prometheus Host: {}", prometheus.host);
                     println!("🚀 验证通过：成功从 Vault 获取 Prometheus 配置！");
                 }
+                if let Some(alertmanager) = monitoring.alertmanager {
+                    println!("🔔 Alertmanager URL: {}", alertmanager.url);
+                    println!("🚀 验证通过：成功从 Vault 获取 Alertmanager 配置！");
+                }
+                if let Some(loki) = monitoring.loki {
+                    println!("📋 Loki URL: {}", loki.url);
+                    println!("🚀 验证通过：成功从 Vault 获取 Loki 配置！");
+                }
+                if let Some(jaeger) = monitoring.jaeger {
+                    println!("🔬 Jaeger URL: {}", jaeger.url);
+                    println!("🚀 验证通过：成功从 Vault 获取 Jaeger 配置！");
+                }
+                if let Some(node_exporter) = monitoring.node_exporter {
+                    println!("💻 Node Exporter URL: {}", node_exporter.url);
+                    println!("🚀 验证通过：成功从 Vault 获取 Node Exporter 配置！");
+                }
+                if let Some(promtail) = monitoring.promtail {
+                    println!("📝 Promtail URL: {}", promtail.url);
+                    println!("🚀 验证通过：成功从 Vault 获取 Promtail 配置！");
+                }
             }
 
-            // 8. 验证系统服务
+            // 8. 验证 ClickHouse
+            if let Some(clickhouse) = config.clickhouse {
+                println!("🗄️ ClickHouse URL: {}", clickhouse.url.expose_secret());
+                println!("🗄️ ClickHouse Database: {}", clickhouse.database);
+                println!("🚀 验证通过：成功从 Vault 获取 ClickHouse 配置！");
+            }
+
+            // 9. 验证系统服务
             if let Some(system) = config.system {
                 if let Some(ssh) = system.ssh {
                     println!("󰆟 SSH Host: {}", ssh.host);

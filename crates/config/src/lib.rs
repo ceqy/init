@@ -16,8 +16,6 @@ pub enum ConfigError {
     Load(#[from] Box<figment::Error>),
     #[error("Vault error: {0}")]
     Vault(String),
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
 }
 
 /// 数据库配置
@@ -553,22 +551,16 @@ async fn fetch_vault_secrets(
     secret_id: &str,
     paths: HashMap<&str, String>,
 ) -> Result<serde_json::Value, ConfigError> {
-    let client = reqwest::Client::builder().no_proxy().build()?;
+    use adapter_vault::{VaultClient, VaultConfigBuilder};
 
-    let login_url = format!("{}/v1/auth/approle/login", addr);
-    let login_resp_raw = client
-        .post(&login_url)
-        .json(&serde_json::json!({ "role_id": role_id, "secret_id": secret_id }))
-        .send()
-        .await?;
+    // 创建 Vault 客户端
+    let config = VaultConfigBuilder::new(addr)
+        .with_approle(role_id.to_string(), secret_id.to_string())
+        .build();
 
-    let login_text = login_resp_raw.text().await?;
-    let login_resp: serde_json::Value = serde_json::from_str(&login_text)
-        .map_err(|e| ConfigError::Vault(format!("Failed to parse login JSON: {}", e)))?;
-
-    let token = login_resp["auth"]["client_token"]
-        .as_str()
-        .ok_or_else(|| ConfigError::Vault("Failed to get client token".into()))?;
+    let client = VaultClient::new(config)
+        .await
+        .map_err(|e| ConfigError::Vault(format!("Failed to create Vault client: {}", e)))?;
 
     let mut root = serde_json::json!({});
 
@@ -577,55 +569,56 @@ async fn fetch_vault_secrets(
             continue;
         }
 
-        let secret_url = format!("{}/v1/{}", addr, path);
-        let resp: serde_json::Value = client
-            .get(&secret_url)
-            .header("X-Vault-Token", token)
-            .send()
-            .await?
-            .json()
-            .await?;
+        // 从路径中提取实际的 secret 路径 (secret/data/xxx -> xxx)
+        let secret_path = path
+            .strip_prefix("secret/data/")
+            .unwrap_or(&path)
+            .to_string();
 
-        if let Some(data) = resp["data"]["data"].as_object() {
-            let parts: Vec<&str> = prefix.split('.').collect();
-            let mut current = root.as_object_mut().unwrap();
+        // 读取秘密
+        let secret_data = match client.get_secret(&secret_path).await {
+            Ok(data) => data,
+            Err(e) => {
+                // 秘密不存在时跳过，不报错
+                eprintln!("Warning: Failed to read secret at {}: {}", secret_path, e);
+                continue;
+            }
+        };
 
-            for (i, part) in parts.iter().enumerate() {
-                if i == parts.len() - 1 {
-                    let section = current
-                        .entry(part.to_string())
-                        .or_insert(serde_json::json!({}))
-                        .as_object_mut()
-                        .ok_or_else(|| ConfigError::Vault(format!("Path conflict at {}", part)))?;
+        // 将数据合并到 root JSON 对象
+        let parts: Vec<&str> = prefix.split('.').collect();
+        let mut current = root.as_object_mut().unwrap();
 
-                    for (key, val) in data {
-                        // 智能类型转换：Vault KV 通常将所有内容存为字符串
-                        // 如果字符串看起来像数字，我们尝试将其转为 JSON Number，以便 Figment 正确解析为 u16/u32
-                        let final_val = if let Some(s) = val.as_str() {
-                            if let Ok(n) = s.parse::<i64>() {
-                                serde_json::json!(n)
-                            } else if let Ok(f) = s.parse::<f64>() {
-                                serde_json::json!(f)
-                            } else if s == "true" {
-                                serde_json::json!(true)
-                            } else if s == "false" {
-                                serde_json::json!(false)
-                            } else {
-                                val.clone()
-                            }
-                        } else {
-                            val.clone()
-                        };
-                        section.insert(key.clone(), final_val);
-                    }
-                } else {
-                    let next = current
-                        .entry(part.to_string())
-                        .or_insert(serde_json::json!({}))
-                        .as_object_mut()
-                        .ok_or_else(|| ConfigError::Vault(format!("Path conflict at {}", part)))?;
-                    current = next;
+        for (i, part) in parts.iter().enumerate() {
+            if i == parts.len() - 1 {
+                let section = current
+                    .entry(part.to_string())
+                    .or_insert(serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or_else(|| ConfigError::Vault(format!("Path conflict at {}", part)))?;
+
+                for (key, val) in &secret_data {
+                    // 智能类型转换：Vault KV 通常将所有内容存为字符串
+                    let final_val = if let Ok(n) = val.parse::<i64>() {
+                        serde_json::json!(n)
+                    } else if let Ok(f) = val.parse::<f64>() {
+                        serde_json::json!(f)
+                    } else if val == "true" {
+                        serde_json::json!(true)
+                    } else if val == "false" {
+                        serde_json::json!(false)
+                    } else {
+                        serde_json::json!(val)
+                    };
+                    section.insert(key.clone(), final_val);
                 }
+            } else {
+                let next = current
+                    .entry(part.to_string())
+                    .or_insert(serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or_else(|| ConfigError::Vault(format!("Path conflict at {}", part)))?;
+                current = next;
             }
         }
     }
