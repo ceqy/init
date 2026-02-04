@@ -1065,7 +1065,6 @@ dependencies = [
  "http 1.4.0",
  "metrics",
  "metrics-exporter-prometheus",
- "opentelemetry_sdk",
  "ports",
  "prost",
  "redis",
@@ -1079,7 +1078,6 @@ dependencies = [
  "tonic-reflection",
  "tower 0.5.3",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
