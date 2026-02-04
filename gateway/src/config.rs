@@ -13,6 +13,8 @@ pub struct GatewayConfig {
     pub cors_allowed_origins: Vec<String>,
     /// OTLP endpoint for distributed tracing (e.g., http://jaeger:4317)
     pub otlp_endpoint: Option<String>,
+    /// Loki endpoint for log aggregation (e.g., http://loki:3100)
+    pub loki_endpoint: Option<String>,
 }
 
 impl GatewayConfig {
@@ -41,6 +43,9 @@ impl GatewayConfig {
         // OTLP endpoint (可选)
         let otlp_endpoint = env::var("OTLP_ENDPOINT").ok();
 
+        // Loki endpoint (可选)
+        let loki_endpoint = env::var("LOKI_ENDPOINT").ok();
+
         Self {
             host: env::var("GATEWAY_HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
             port: env::var("GATEWAY_PORT")
@@ -53,6 +58,7 @@ impl GatewayConfig {
             redis_url,
             cors_allowed_origins,
             otlp_endpoint,
+            loki_endpoint,
         }
     }
 }

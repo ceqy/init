@@ -16,7 +16,10 @@ use tokio::sync::broadcast;
 use axum::{Router, http::HeaderValue, middleware as axum_middleware};
 use adapter_redis::create_connection_manager;
 use auth_core::TokenService;
-use telemetry::{init_tracing, init_tracing_with_otlp, shutdown_tracer, OtlpConfig, SdkTracerProvider};
+use telemetry::{
+    init_tracing, init_tracing_with_loki, init_tracing_with_otlp, shutdown_tracer, LokiConfig,
+    OtlpConfig, SdkTracerProvider,
+};
 use futures::StreamExt;
 use std::net::SocketAddr;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -41,19 +44,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 加载配置
     let config = config::GatewayConfig::from_env();
 
-    // 初始化 tracing（支持 OTLP）
-    let tracer_provider: Option<SdkTracerProvider> = if let Some(ref otlp_endpoint) = config.otlp_endpoint {
-        let otlp_config = OtlpConfig {
-            endpoint: otlp_endpoint.clone(),
-            service_name: "gateway".to_string(),
-        };
-        Some(init_tracing_with_otlp("info", &otlp_config))
-    } else {
-        init_tracing("info");
-        None
-    };
+    // 初始化 tracing（支持 OTLP 和 Loki）
+    let otlp_enabled = config.otlp_endpoint.is_some();
+    let loki_enabled = config.loki_endpoint.is_some();
 
-    info!(otlp_enabled = tracer_provider.is_some(), "Gateway tracing initialized");
+    let (tracer_provider, loki_task): (Option<SdkTracerProvider>, Option<tokio::task::JoinHandle<()>>) =
+        match (otlp_enabled, loki_enabled) {
+            // 只启用 OTLP
+            (true, false) => {
+                let otlp_config = OtlpConfig {
+                    endpoint: config.otlp_endpoint.clone().unwrap(),
+                    service_name: "gateway".to_string(),
+                };
+                (Some(init_tracing_with_otlp("info", &otlp_config)), None)
+            }
+            // 只启用 Loki
+            (false, true) => {
+                let loki_config = LokiConfig {
+                    endpoint: config.loki_endpoint.clone().unwrap(),
+                    service_name: "gateway".to_string(),
+                    environment: std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string()),
+                };
+                let task = init_tracing_with_loki("info", &loki_config);
+                (None, Some(task))
+            }
+            // 都不启用
+            (false, false) => {
+                init_tracing("info");
+                (None, None)
+            }
+            // 同时启用 - 优先使用 OTLP
+            (true, true) => {
+                let otlp_config = OtlpConfig {
+                    endpoint: config.otlp_endpoint.clone().unwrap(),
+                    service_name: "gateway".to_string(),
+                };
+                tracing::warn!("Both OTLP and Loki are enabled, using OTLP only");
+                (Some(init_tracing_with_otlp("info", &otlp_config)), None)
+            }
+        };
+
+    info!(otlp_enabled, loki_enabled, "Gateway tracing initialized");
 
     // 初始化 TokenService
     // 注意：issuer 必须与 IAM 服务 (bootstrap/infrastructure.rs) 中的配置一致
@@ -150,9 +181,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
 
-    // 关闭 tracer provider
+    // 关闭 tracer provider 和 loki task
     if let Some(provider) = tracer_provider {
         shutdown_tracer(provider);
+    }
+    if let Some(task) = loki_task {
+        task.abort();
     }
 
     Ok(())
