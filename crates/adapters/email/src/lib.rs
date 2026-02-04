@@ -4,11 +4,14 @@
 //! - SMTP 邮件发送
 //! - 模板渲染
 //! - HTML 和纯文本邮件
+//! - 健康检查
 
 mod client;
+mod health;
 mod template;
 
 pub use client::{EmailClient, EmailMessage};
+pub use health::*;
 pub use template::EmailTemplate;
 
 // 重新导出 EmailConfig

@@ -21,7 +21,7 @@ pub struct EmailMessage {
 
 /// 邮件客户端
 pub struct EmailClient {
-    config: EmailConfig,
+    pub(crate) config: EmailConfig,
     template: Option<Arc<EmailTemplate>>,
 }
 
@@ -41,7 +41,7 @@ impl EmailClient {
     }
 
     /// 构建 SMTP 传输
-    fn build_transport(&self) -> AppResult<SmtpTransport> {
+    pub(crate) fn build_transport(&self) -> AppResult<SmtpTransport> {
         let credentials = Credentials::new(
             self.config.username.clone(),
             self.config.password.expose_secret().clone(),
