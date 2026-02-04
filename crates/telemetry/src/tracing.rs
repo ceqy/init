@@ -20,13 +20,16 @@ pub struct OtlpConfig {
 ///
 /// 返回 TracerProvider，调用方需要在关闭时调用 shutdown_tracer
 pub fn init_tracing_with_otlp(log_level: &str, config: &OtlpConfig) -> SdkTracerProvider {
-    let (layer, provider) = create_otlp_layer(config);
+    let provider = create_tracer_provider(config);
+    let tracer = provider.tracer("init-tracer");
+    let otel_layer = tracing_opentelemetry::layer().with_tracer(tracer);
+
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(log_level));
 
     tracing_subscriber::registry()
+        .with(otel_layer)
         .with(filter)
         .with(tracing_subscriber::fmt::layer())
-        .with(layer)
         .init();
 
     provider
@@ -36,46 +39,36 @@ pub fn init_tracing_with_otlp(log_level: &str, config: &OtlpConfig) -> SdkTracer
 ///
 /// 返回 TracerProvider，调用方需要在关闭时调用 shutdown_tracer
 pub fn init_tracing_json_with_otlp(log_level: &str, config: &OtlpConfig) -> SdkTracerProvider {
-    let (layer, provider) = create_otlp_layer(config);
+    let provider = create_tracer_provider(config);
+    let tracer = provider.tracer("init-tracer");
+    let otel_layer = tracing_opentelemetry::layer().with_tracer(tracer);
+
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(log_level));
 
     tracing_subscriber::registry()
+        .with(otel_layer)
         .with(filter)
         .with(tracing_subscriber::fmt::layer().json())
-        .with(layer)
         .init();
 
     provider
 }
 
-/// 创建 OTLP tracing layer
-fn create_otlp_layer(
-    config: &OtlpConfig,
-) -> (
-    tracing_opentelemetry::OpenTelemetryLayer<
-        tracing_subscriber::Registry,
-        opentelemetry_sdk::trace::Tracer,
-    >,
-    SdkTracerProvider,
-) {
+/// 创建 OTLP tracer provider
+fn create_tracer_provider(config: &OtlpConfig) -> SdkTracerProvider {
     let exporter = opentelemetry_otlp::SpanExporter::builder()
         .with_tonic()
         .with_endpoint(&config.endpoint)
         .build()
         .expect("Failed to create OTLP exporter");
 
-    let provider = SdkTracerProvider::builder()
+    SdkTracerProvider::builder()
         .with_batch_exporter(exporter, runtime::Tokio)
         .with_resource(Resource::new(vec![KeyValue::new(
             "service.name",
             config.service_name.clone(),
         )]))
-        .build();
-
-    let tracer = provider.tracer("init-tracer");
-    let layer = tracing_opentelemetry::layer().with_tracer(tracer);
-
-    (layer, provider)
+        .build()
 }
 
 /// 关闭 tracer provider，确保所有 span 被导出

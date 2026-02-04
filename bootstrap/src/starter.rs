@@ -14,7 +14,7 @@ use tracing::{error, info};
 use crate::health::{HealthChecker, HealthServer};
 use crate::infrastructure::Infrastructure;
 use crate::metrics::{MetricsRecorder, PoolMetricsCollector};
-use crate::runtime::{init_runtime, shutdown_signal};
+use crate::runtime::{init_runtime, shutdown_runtime, shutdown_signal};
 
 /// 服务启动器配置
 pub struct ServiceConfig {
@@ -87,7 +87,7 @@ where
     let config = AppConfig::load(config_dir).await?;
 
     // 2. 初始化运行时
-    init_runtime(&config);
+    let tracer_provider = init_runtime(&config);
 
     info!("Starting {} service", config.app_name);
 
@@ -140,6 +140,7 @@ where
 
     // 12. 清理
     health_handle.abort();
+    shutdown_runtime(tracer_provider);
 
     info!("Service stopped");
 
@@ -159,7 +160,7 @@ where
     let config = AppConfig::load(config_dir).await?;
 
     // 2. 初始化运行时
-    init_runtime(&config);
+    let tracer_provider = init_runtime(&config);
 
     info!("Starting {} service", config.app_name);
 
@@ -206,6 +207,7 @@ where
 
     // 11. 清理
     health_handle.abort();
+    shutdown_runtime(tracer_provider);
 
     info!("Service stopped");
 
@@ -228,7 +230,7 @@ where
     let config = AppConfig::load(config_dir).await?;
 
     // 2. 初始化运行时
-    init_runtime(&config);
+    let tracer_provider = init_runtime(&config);
 
     info!("Starting {} service", config.app_name);
 
@@ -274,6 +276,7 @@ where
 
     // 11. 清理
     health_handle.abort();
+    shutdown_runtime(tracer_provider);
 
     info!("Service stopped");
 

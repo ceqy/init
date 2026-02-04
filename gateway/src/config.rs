@@ -11,6 +11,8 @@ pub struct GatewayConfig {
     pub redis_url: String,
     #[allow(dead_code)]
     pub cors_allowed_origins: Vec<String>,
+    /// OTLP endpoint for distributed tracing (e.g., http://jaeger:4317)
+    pub otlp_endpoint: Option<String>,
 }
 
 impl GatewayConfig {
@@ -36,6 +38,9 @@ impl GatewayConfig {
             .filter(|s| !s.is_empty())
             .collect();
 
+        // OTLP endpoint (可选)
+        let otlp_endpoint = env::var("OTLP_ENDPOINT").ok();
+
         Self {
             host: env::var("GATEWAY_HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
             port: env::var("GATEWAY_PORT")
@@ -47,6 +52,7 @@ impl GatewayConfig {
                 .unwrap_or_else(|_| "http://127.0.0.1:50051".to_string()),
             redis_url,
             cors_allowed_origins,
+            otlp_endpoint,
         }
     }
 }

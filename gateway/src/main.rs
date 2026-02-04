@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use axum::{Router, http::HeaderValue, middleware as axum_middleware};
 use adapter_redis::create_connection_manager;
 use auth_core::TokenService;
-use telemetry::init_tracing;
+use telemetry::{init_tracing, init_tracing_with_otlp, shutdown_tracer, OtlpConfig, SdkTracerProvider};
 use futures::StreamExt;
 use std::net::SocketAddr;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -38,11 +38,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 加载 .env 文件
     dotenvy::dotenv().ok();
 
-    // 初始化 tracing
-    init_tracing("info");
-
     // 加载配置
     let config = config::GatewayConfig::from_env();
+
+    // 初始化 tracing（支持 OTLP）
+    let tracer_provider: Option<SdkTracerProvider> = if let Some(ref otlp_endpoint) = config.otlp_endpoint {
+        let otlp_config = OtlpConfig {
+            endpoint: otlp_endpoint.clone(),
+            service_name: "gateway".to_string(),
+        };
+        Some(init_tracing_with_otlp("info", &otlp_config))
+    } else {
+        init_tracing("info");
+        None
+    };
+
+    info!(otlp_enabled = tracer_provider.is_some(), "Gateway tracing initialized");
 
     // 初始化 TokenService
     // 注意：issuer 必须与 IAM 服务 (bootstrap/infrastructure.rs) 中的配置一致
@@ -138,6 +149,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
+
+    // 关闭 tracer provider
+    if let Some(provider) = tracer_provider {
+        shutdown_tracer(provider);
+    }
 
     Ok(())
 }

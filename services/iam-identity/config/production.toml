@@ -2,6 +2,8 @@ app_env = "production"
 
 [telemetry]
 log_level = "info"
+# 启用 Jaeger 分布式追踪（可选）
+# otlp_endpoint = "http://jaeger:4317"
 
 [webauthn]
 rp_id = "erp.com"

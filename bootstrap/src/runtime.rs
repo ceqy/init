@@ -1,7 +1,10 @@
 //! 服务运行时
 
 use config::AppConfig;
-use telemetry::{init_tracing, init_tracing_json};
+use telemetry::{
+    init_tracing, init_tracing_json, init_tracing_json_with_otlp, init_tracing_with_otlp,
+    shutdown_tracer, OtlpConfig, SdkTracerProvider,
+};
 use tracing::info;
 
 /// 服务运行时配置
@@ -18,19 +21,49 @@ impl Default for RuntimeConfig {
 }
 
 /// 初始化服务运行时
-pub fn init_runtime(config: &AppConfig) {
-    // 初始化 tracing
-    if config.is_production() {
-        init_tracing_json(&config.telemetry.log_level);
+///
+/// 返回 Option<SdkTracerProvider>，调用方需要在关闭时调用 shutdown_runtime
+pub fn init_runtime(config: &AppConfig) -> Option<SdkTracerProvider> {
+    let provider = if let Some(otlp_endpoint) = &config.telemetry.otlp_endpoint {
+        // 启用 OTLP 追踪
+        let otlp_config = OtlpConfig {
+            endpoint: otlp_endpoint.clone(),
+            service_name: config.app_name.clone(),
+        };
+
+        let provider = if config.is_production() {
+            init_tracing_json_with_otlp(&config.telemetry.log_level, &otlp_config)
+        } else {
+            init_tracing_with_otlp(&config.telemetry.log_level, &otlp_config)
+        };
+
+        Some(provider)
     } else {
-        init_tracing(&config.telemetry.log_level);
-    }
+        // 不启用 OTLP，使用原有逻辑
+        if config.is_production() {
+            init_tracing_json(&config.telemetry.log_level);
+        } else {
+            init_tracing(&config.telemetry.log_level);
+        }
+        None
+    };
 
     info!(
         app_name = %config.app_name,
         app_env = %config.app_env,
+        otlp_enabled = provider.is_some(),
         "Runtime initialized"
     );
+
+    provider
+}
+
+/// 关闭运行时，确保 trace 数据被导出
+pub fn shutdown_runtime(provider: Option<SdkTracerProvider>) {
+    if let Some(p) = provider {
+        shutdown_tracer(p);
+    }
+    info!("Runtime shutdown complete");
 }
 
 /// 等待关闭信号
