@@ -18,6 +18,23 @@ pub enum ConfigError {
     Vault(String),
 }
 
+/// 获取当前环境的 Vault 路径前缀
+/// 根据 APP_ENV 返回: dev, staging, 或 prod
+fn get_env_prefix() -> &'static str {
+    match std::env::var("APP_ENV").as_deref() {
+        Ok("production") | Ok("prod") => "prod",
+        Ok("staging") | Ok("stage") => "staging",
+        _ => "dev",
+    }
+}
+
+/// 构建带环境前缀的 Vault 路径
+/// 例如: "infra/database/postgresql" -> "secret/data/dev/infra/database/postgresql"
+fn build_env_path(base_path: &str) -> String {
+    let env_prefix = get_env_prefix();
+    format!("secret/data/{}/{}", env_prefix, base_path)
+}
+
 /// 数据库配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct DatabaseConfig {
@@ -201,6 +218,7 @@ pub struct TelemetryConfig {
     #[serde(default = "default_log_level")]
     pub log_level: String,
     pub otlp_endpoint: Option<String>,
+    pub loki_endpoint: Option<String>,
 }
 
 fn default_log_level() -> String {
@@ -422,6 +440,7 @@ impl AppConfig {
     /// 从配置文件和环境变量加载配置
     pub async fn load(config_dir: &str) -> Result<Self, ConfigError> {
         let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
+        let env_prefix = get_env_prefix();
 
         // 1. 加载引导配置 (Vault 凭证)
         let vault_role_id = std::env::var("VAULT_ROLE_ID").ok();
@@ -433,82 +452,43 @@ impl AppConfig {
         if let (Some(role_id), Some(secret_id), Some(addr)) =
             (vault_role_id, vault_secret_id, vault_addr)
         {
-            // 2. 准备拉取路径
+            // 2. 准备拉取路径 - 使用环境感知的路径
+            // 路径格式: secret/data/{env}/infra/...
             let mut paths = HashMap::new();
+
+            // 辅助函数：获取环境变量或使用默认的环境感知路径
+            let get_path = |env_var: &str, default_base: &str| -> String {
+                std::env::var(env_var).unwrap_or_else(|_| build_env_path(default_base))
+            };
+
             // 核心服务
-            paths.insert(
-                "database",
-                std::env::var("VAULT_DB_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "redis",
-                std::env::var("VAULT_REDIS_PATH").unwrap_or_default(),
-            );
-            paths.insert("etcd", std::env::var("VAULT_ETCD_PATH").unwrap_or_default());
-            paths.insert(
-                "clickhouse",
-                std::env::var("VAULT_CLICKHOUSE_PATH").unwrap_or_default(),
-            );
+            paths.insert("database", get_path("VAULT_DB_PATH", "infra/database/postgresql"));
+            paths.insert("redis", get_path("VAULT_REDIS_PATH", "infra/database/redis"));
+            paths.insert("etcd", get_path("VAULT_ETCD_PATH", "infra/database/etcd"));
+            paths.insert("clickhouse", get_path("VAULT_CLICKHOUSE_PATH", "infra/database/clickhouse"));
 
             // 存储与搜索
-            paths.insert(
-                "minio",
-                std::env::var("VAULT_MINIO_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "elasticsearch",
-                std::env::var("VAULT_ES_PATH").unwrap_or_default(),
-            );
+            paths.insert("minio", get_path("VAULT_MINIO_PATH", "infra/storage/minio"));
+            paths.insert("elasticsearch", get_path("VAULT_ES_PATH", "infra/database/elasticsearch"));
 
             // 消息队列 (聚合)
-            paths.insert(
-                "mq.kafka",
-                std::env::var("VAULT_KAFKA_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "mq.rabbitmq",
-                std::env::var("VAULT_RABBITMQ_PATH").unwrap_or_default(),
-            );
+            paths.insert("mq.kafka", get_path("VAULT_KAFKA_PATH", "infra/mq/kafka"));
+            paths.insert("mq.rabbitmq", get_path("VAULT_RABBITMQ_PATH", "infra/mq/rabbitmq"));
 
             // 监控 (聚合)
-            paths.insert(
-                "monitoring.grafana",
-                std::env::var("VAULT_GRAFANA_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.prometheus",
-                std::env::var("VAULT_PROMETHEUS_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.alertmanager",
-                std::env::var("VAULT_ALERTMANAGER_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.node_exporter",
-                std::env::var("VAULT_NODE_EXPORTER_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.loki",
-                std::env::var("VAULT_LOKI_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.jaeger",
-                std::env::var("VAULT_JAEGER_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "monitoring.promtail",
-                std::env::var("VAULT_PROMTAIL_PATH").unwrap_or_default(),
-            );
+            paths.insert("monitoring.grafana", get_path("VAULT_GRAFANA_PATH", "infra/monitoring/grafana"));
+            paths.insert("monitoring.prometheus", get_path("VAULT_PROMETHEUS_PATH", "infra/monitoring/prometheus"));
+            paths.insert("monitoring.alertmanager", get_path("VAULT_ALERTMANAGER_PATH", "infra/monitoring/alertmanager"));
+            paths.insert("monitoring.node_exporter", get_path("VAULT_NODE_EXPORTER_PATH", "infra/monitoring/node-exporter"));
+            paths.insert("monitoring.loki", get_path("VAULT_LOKI_PATH", "infra/monitoring/loki"));
+            paths.insert("monitoring.jaeger", get_path("VAULT_JAEGER_PATH", "infra/monitoring/jaeger"));
+            paths.insert("monitoring.promtail", get_path("VAULT_PROMTAIL_PATH", "infra/monitoring/promtail"));
 
             // 系统服务 (聚合)
-            paths.insert(
-                "system.ssh",
-                std::env::var("VAULT_SSH_PATH").unwrap_or_default(),
-            );
-            paths.insert(
-                "system.cockpit",
-                std::env::var("VAULT_COCKPIT_PATH").unwrap_or_default(),
-            );
+            paths.insert("system.ssh", get_path("VAULT_SSH_PATH", "system/ssh"));
+            paths.insert("system.cockpit", get_path("VAULT_COCKPIT_PATH", "system/cockpit"));
+
+            eprintln!("Loading Vault secrets for environment: {}", env_prefix);
 
             // 3. 执行 Vault 登录和拉取逻辑
             vault_secrets = fetch_vault_secrets(&addr, &role_id, &secret_id, paths).await?;
