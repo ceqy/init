@@ -50,6 +50,11 @@ impl EndpointClassifier {
             _ => EndpointType::Query, // 其他方法按 Query 处理
         }
     }
+
+    /// 仅根据路径分类（默认 Method 视为 GET）
+    pub fn classify_by_path(&self, uri: &Uri) -> EndpointType {
+        self.classify(uri, &Method::GET)
+    }
 }
 
 impl Default for EndpointClassifier {

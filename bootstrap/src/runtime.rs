@@ -2,9 +2,9 @@
 
 use config::AppConfig;
 use telemetry::{
-    init_tracing, init_tracing_json, init_tracing_json_with_loki, init_tracing_json_with_otlp,
-    init_tracing_with_loki, init_tracing_with_otlp, shutdown_tracer, LokiConfig, OtlpConfig,
-    SdkTracerProvider,
+    LokiConfig, OtlpConfig, SdkTracerProvider, init_tracing, init_tracing_json,
+    init_tracing_json_with_loki, init_tracing_json_with_otlp, init_tracing_with_loki,
+    init_tracing_with_otlp, shutdown_tracer,
 };
 use tracing::info;
 
@@ -30,15 +30,37 @@ pub struct RuntimeResources {
 /// 初始化服务运行时
 ///
 /// 返回 RuntimeResources，调用方需要在关闭时调用 shutdown_runtime
+// 初始化服务运行时
+///
+/// 返回 RuntimeResources，调用方需要在关闭时调用 shutdown_runtime
 pub fn init_runtime(config: &AppConfig) -> RuntimeResources {
-    let otlp_enabled = config.telemetry.otlp_endpoint.is_some();
-    let loki_enabled = config.telemetry.loki_endpoint.is_some();
+    // 优先从 monitoring (Vault) 中获取配置
+    let (otlp_endpoint, loki_endpoint) = if let Some(monitoring) = &config.monitoring {
+        let otlp = monitoring
+            .jaeger
+            .as_ref()
+            .map(|j| format!("http://{}:{}", j.host, j.otlp_grpc_port));
+        let loki = monitoring
+            .loki
+            .as_ref()
+            .map(|l| format!("http://{}:{}", l.host, l.port));
+        (otlp, loki)
+    } else {
+        (None, None)
+    };
+
+    // 如果 monitoring 中没有，回退到 telemetry 配置
+    let otlp_endpoint = otlp_endpoint.or_else(|| config.telemetry.otlp_endpoint.clone());
+    let loki_endpoint = loki_endpoint.or_else(|| config.telemetry.loki_endpoint.clone());
+
+    let otlp_enabled = otlp_endpoint.is_some();
+    let loki_enabled = loki_endpoint.is_some();
 
     let (tracer_provider, loki_task) = match (otlp_enabled, loki_enabled) {
         // 只启用 OTLP
         (true, false) => {
             let otlp_config = OtlpConfig {
-                endpoint: config.telemetry.otlp_endpoint.clone().unwrap(),
+                endpoint: otlp_endpoint.unwrap(),
                 service_name: config.app_name.clone(),
             };
 
@@ -53,7 +75,7 @@ pub fn init_runtime(config: &AppConfig) -> RuntimeResources {
         // 只启用 Loki
         (false, true) => {
             let loki_config = LokiConfig {
-                endpoint: config.telemetry.loki_endpoint.clone().unwrap(),
+                endpoint: loki_endpoint.unwrap(),
                 service_name: config.app_name.clone(),
                 environment: config.app_env.clone(),
             };
@@ -78,7 +100,7 @@ pub fn init_runtime(config: &AppConfig) -> RuntimeResources {
         // 同时启用 OTLP 和 Loki - 优先使用 OTLP
         (true, true) => {
             let otlp_config = OtlpConfig {
-                endpoint: config.telemetry.otlp_endpoint.clone().unwrap(),
+                endpoint: otlp_endpoint.unwrap(),
                 service_name: config.app_name.clone(),
             };
 
@@ -89,7 +111,9 @@ pub fn init_runtime(config: &AppConfig) -> RuntimeResources {
             };
 
             // TODO: 支持同时启用 OTLP 和 Loki 需要重构 layer 组合逻辑
-            tracing::warn!("Both OTLP and Loki are enabled, using OTLP only. Loki support with OTLP requires additional implementation.");
+            tracing::warn!(
+                "Both OTLP and Loki are enabled, using OTLP only. Loki support with OTLP requires additional implementation."
+            );
 
             (Some(provider), None)
         }

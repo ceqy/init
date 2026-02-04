@@ -112,6 +112,39 @@ impl IamDomainEvent {
         }
     }
 
+    pub fn aggregate_id(&self) -> String {
+        match self {
+            Self::UserCreated { user_id, .. }
+            | Self::UserLoggedIn { user_id, .. }
+            | Self::UserLoggedOut { user_id, .. }
+            | Self::PasswordChanged { user_id, .. }
+            | Self::TwoFactorEnabled { user_id, .. }
+            | Self::TwoFactorDisabled { user_id, .. }
+            | Self::UserUpdated { user_id, .. }
+            | Self::UserProfileUpdated { user_id, .. } => user_id.0.to_string(),
+            Self::OAuthClientCreated { client_id, .. } => client_id.clone(),
+            Self::SessionCreated { session_id, .. } | Self::SessionRevoked { session_id, .. } => {
+                session_id.clone()
+            }
+        }
+    }
+
+    pub fn tenant_id(&self) -> TenantId {
+        match self {
+            Self::UserCreated { tenant_id, .. }
+            | Self::UserLoggedIn { tenant_id, .. }
+            | Self::UserLoggedOut { tenant_id, .. }
+            | Self::PasswordChanged { tenant_id, .. }
+            | Self::TwoFactorEnabled { tenant_id, .. }
+            | Self::TwoFactorDisabled { tenant_id, .. }
+            | Self::OAuthClientCreated { tenant_id, .. }
+            | Self::SessionCreated { tenant_id, .. }
+            | Self::SessionRevoked { tenant_id, .. }
+            | Self::UserUpdated { tenant_id, .. }
+            | Self::UserProfileUpdated { tenant_id, .. } => tenant_id.clone(),
+        }
+    }
+
     pub fn timestamp(&self) -> DateTime<Utc> {
         match self {
             Self::UserCreated { timestamp, .. }

@@ -29,15 +29,20 @@ use super::user_proto::{self, user_service_server::UserService, *};
 use crate::infrastructure::events::{EventPublisher, IamDomainEvent};
 use chrono::Utc;
 
+use crate::domain::services::lock::LockService;
+use crate::domain::services::storage::StorageService;
+
 /// UserService 实现
 pub struct UserServiceImpl {
     user_repo: Arc<dyn UserRepository>,
     token_service: Arc<TokenService>,
     event_publisher: Arc<dyn EventPublisher>,
+    storage_service: Option<Arc<dyn StorageService>>, // 可选注入
     send_email_verification_handler: Arc<SendEmailVerificationHandler>,
     verify_email_handler: Arc<VerifyEmailHandler>,
     send_phone_verification_handler: Arc<SendPhoneVerificationHandler>,
     verify_phone_handler: Arc<VerifyPhoneHandler>,
+    lock_service: Option<Arc<dyn LockService>>,
     uow_factory: Arc<dyn crate::domain::unit_of_work::UnitOfWorkFactory>,
 }
 
@@ -47,20 +52,24 @@ impl UserServiceImpl {
         user_repo: Arc<dyn UserRepository>,
         token_service: Arc<TokenService>,
         event_publisher: Arc<dyn EventPublisher>,
+        storage_service: Option<Arc<dyn StorageService>>,
         send_email_verification_handler: Arc<SendEmailVerificationHandler>,
         verify_email_handler: Arc<VerifyEmailHandler>,
         send_phone_verification_handler: Arc<SendPhoneVerificationHandler>,
         verify_phone_handler: Arc<VerifyPhoneHandler>,
+        lock_service: Option<Arc<dyn LockService>>,
         uow_factory: Arc<dyn crate::domain::unit_of_work::UnitOfWorkFactory>,
     ) -> Self {
         Self {
             user_repo,
             token_service,
             event_publisher,
+            storage_service,
             send_email_verification_handler,
             verify_email_handler,
             send_phone_verification_handler,
             verify_phone_handler,
+            lock_service,
             uow_factory,
         }
     }
@@ -146,79 +155,112 @@ impl UserService for UserServiceImpl {
         let email = Email::new(&req.email)
             .map_err(|e| Status::invalid_argument(format!("Invalid email: {}", e)))?;
 
-        // 开始事务
-        let uow = self
-            .uow_factory
-            .begin()
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-        let user_repo = uow.users();
+        // 获取分布式锁 (如果已配置)
+        let lock_key = format!("lock:user:{}:{}", tenant_id.0, username.as_str());
+        let lock_token = if let Some(lock_service) = &self.lock_service {
+            match lock_service.acquire(&lock_key, 30).await {
+                Ok(Some(token)) => Some(token),
+                Ok(None) => {
+                    return Err(Status::aborted(
+                        "User registration conflict, please try again",
+                    ));
+                }
+                Err(e) => return Err(Status::internal(format!("Failed to acquire lock: {}", e))),
+            }
+        } else {
+            None
+        };
 
-        // 检查用户名和邮箱是否已存在
-        if user_repo
-            .exists_by_username(&username, &tenant_id)
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?
-        {
-            return Err(Status::already_exists("Username already exists"));
+        // 使用闭包或简单的块来确保逻辑执行，最后释放锁
+        // 由于 Rust async 闭包支持有限，这里直接写逻辑，在该方法最后手动释放
+
+        let result = async {
+            // 开始事务
+            let uow = self
+                .uow_factory
+                .begin()
+                .await
+                .map_err(|e| Status::internal(e.to_string()))?;
+            let user_repo = uow.users();
+
+            // 检查用户名和邮箱是否已存在
+            if user_repo
+                .exists_by_username(&username, &tenant_id)
+                .await
+                .map_err(|e| Status::internal(e.to_string()))?
+            {
+                return Err(Status::already_exists("Username already exists"));
+            }
+
+            if user_repo
+                .exists_by_email(&email, &tenant_id)
+                .await
+                .map_err(|e| Status::internal(e.to_string()))?
+            {
+                return Err(Status::already_exists("Email already exists"));
+            }
+
+            // 哈希密码
+            let password_hash = HashedPassword::from_plain(&req.password)
+                .map_err(|e| Status::internal(format!("Failed to hash password: {}", e)))?;
+
+            // 创建用户
+            let mut user = User::new(username, email, password_hash, tenant_id);
+
+            if !req.display_name.is_empty() {
+                user.display_name = Some(req.display_name);
+            }
+
+            if !req.phone.is_empty() {
+                user.phone = Some(req.phone);
+            }
+
+            // 分配角色
+            for role_id in req.role_ids {
+                user.add_role(role_id);
+            }
+
+            // 保存用户
+            user_repo
+                .save(&user)
+                .await
+                .map_err(|e| Status::internal(e.to_string()))?;
+
+            // 提交事务
+            uow.commit()
+                .await
+                .map_err(|e| Status::internal(e.to_string()))?;
+
+            // 发布用户创建事件
+            self.event_publisher
+                .publish(IamDomainEvent::UserCreated {
+                    user_id: user.id.clone(),
+                    tenant_id: user.tenant_id.clone(),
+                    username: user.username.as_str().to_string(),
+                    email: user.email.as_str().to_string(),
+                    timestamp: Utc::now(),
+                })
+                .await;
+
+            info!("User registered successfully: {}", user.id);
+
+            Ok(Response::new(RegisterResponse {
+                user_id: user.id.0.to_string(),
+                user: Some(self.user_to_proto(&user)),
+            }))
+        }
+        .await;
+
+        // 释放锁
+        if let Some(token) = lock_token {
+            if let Some(lock_service) = &self.lock_service {
+                if let Err(e) = lock_service.release(&token).await {
+                    tracing::warn!("Failed to release lock {}: {}", lock_key, e);
+                }
+            }
         }
 
-        if user_repo
-            .exists_by_email(&email, &tenant_id)
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?
-        {
-            return Err(Status::already_exists("Email already exists"));
-        }
-
-        // 哈希密码
-        let password_hash = HashedPassword::from_plain(&req.password)
-            .map_err(|e| Status::internal(format!("Failed to hash password: {}", e)))?;
-
-        // 创建用户
-        let mut user = User::new(username, email, password_hash, tenant_id);
-
-        if !req.display_name.is_empty() {
-            user.display_name = Some(req.display_name);
-        }
-
-        if !req.phone.is_empty() {
-            user.phone = Some(req.phone);
-        }
-
-        // 分配角色
-        for role_id in req.role_ids {
-            user.add_role(role_id);
-        }
-
-        // 保存用户
-        user_repo
-            .save(&user)
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        // 提交事务
-        uow.commit()
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        // 发布用户创建事件
-        self.event_publisher
-            .publish(IamDomainEvent::UserCreated {
-                user_id: user.id.clone(),
-                tenant_id: user.tenant_id.clone(),
-                username: user.username.as_str().to_string(),
-                email: user.email.as_str().to_string(),
-                timestamp: Utc::now(),
-            })
-            .await;
-
-        info!("User registered successfully: {}", user.id);
-
-        Ok(Response::new(RegisterResponse {
-            user_id: user.id.0.to_string(),
-            user: Some(self.user_to_proto(&user)),
-        }))
+        result
     }
 
     /// 获取用户信息

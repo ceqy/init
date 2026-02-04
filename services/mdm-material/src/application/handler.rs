@@ -596,7 +596,7 @@ impl ServiceHandler {
             .ok_or_else(|| AppError::not_found("物料不存在"))?;
 
         // 激活
-        material.activate();
+        material.activate()?;
 
         // 更新审计信息
         {
@@ -624,7 +624,7 @@ impl ServiceHandler {
             .ok_or_else(|| AppError::not_found("物料不存在"))?;
 
         // 停用
-        material.deactivate();
+        material.deactivate()?;
 
         // 更新审计信息
         {
@@ -652,7 +652,7 @@ impl ServiceHandler {
             .ok_or_else(|| AppError::not_found("物料不存在"))?;
 
         // 冻结
-        material.block();
+        material.block()?;
 
         // 更新审计信息
         {
@@ -680,7 +680,7 @@ impl ServiceHandler {
             .ok_or_else(|| AppError::not_found("物料不存在"))?;
 
         // 标记删除
-        material.mark_for_deletion();
+        material.mark_for_deletion()?;
 
         // 更新审计信息
         {

@@ -3157,6 +3157,10 @@ dependencies = [
 name = "iam-access"
 version = "0.1.0"
 dependencies = [
+ "adapter-alertmanager",
+ "adapter-clickhouse",
+ "adapter-etcd",
+ "adapter-kafka",
  "adapter-postgres",
  "adapter-redis",
  "async-trait",
@@ -3196,8 +3200,15 @@ dependencies = [
 name = "iam-identity"
 version = "0.1.0"
 dependencies = [
+ "adapter-alertmanager",
+ "adapter-clickhouse",
+ "adapter-elasticsearch",
  "adapter-email",
+ "adapter-etcd",
+ "adapter-kafka",
+ "adapter-minio",
  "adapter-postgres",
+ "adapter-rabbitmq",
  "adapter-redis",
  "argon2",
  "async-trait",

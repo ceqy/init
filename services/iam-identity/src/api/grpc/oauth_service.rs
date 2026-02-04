@@ -17,8 +17,8 @@ use super::oauth_proto::{
     AuthorizeRequest, AuthorizeResponse, CreateClientRequest, CreateClientResponse,
     DeleteClientRequest, GetClientRequest, GetClientResponse, IntrospectTokenRequest,
     IntrospectTokenResponse, ListClientsRequest, ListClientsResponse, RefreshTokenRequest,
-    RevokeTokenRequest, TokenRequest, TokenResponse, UpdateClientRequest, UpdateClientResponse,
-    o_auth_service_server::OAuthService as OAuthServiceTrait,
+    RefreshTokenResponse, RevokeTokenRequest, TokenRequest, TokenResponse, UpdateClientRequest,
+    UpdateClientResponse, o_auth_service_server::OAuthService as OAuthServiceTrait,
 };
 
 pub struct OAuthServiceImpl {
@@ -405,7 +405,7 @@ impl OAuthServiceTrait for OAuthServiceImpl {
     async fn refresh_token(
         &self,
         request: Request<RefreshTokenRequest>,
-    ) -> Result<Response<TokenResponse>, Status> {
+    ) -> Result<Response<RefreshTokenResponse>, Status> {
         let tenant_id = Self::extract_tenant_id(&request)?;
         let req = request.into_inner();
 
@@ -435,7 +435,7 @@ impl OAuthServiceTrait for OAuthServiceImpl {
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
 
-        Ok(Response::new(TokenResponse {
+        Ok(Response::new(RefreshTokenResponse {
             access_token,
             token_type: "Bearer".to_string(),
             expires_in,

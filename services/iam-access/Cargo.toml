@@ -16,6 +16,10 @@ cqrs-core = { workspace = true }
 event-core = { workspace = true }
 adapter-postgres = { workspace = true }
 adapter-redis = { workspace = true }
+adapter-kafka = { workspace = true }
+adapter-clickhouse = { workspace = true }
+adapter-etcd = { workspace = true }
+adapter-alertmanager = { workspace = true }
 redis = { workspace = true, features = ["tokio-comp"] }
 bootstrap = { workspace = true }
 

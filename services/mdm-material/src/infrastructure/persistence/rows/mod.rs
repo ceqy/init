@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! 数据库行映射结构
 
 use chrono::{DateTime, Utc};

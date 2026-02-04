@@ -18,16 +18,24 @@ use bootstrap::{Infrastructure, run_server};
 use tonic_reflection::server::Builder as ReflectionBuilder;
 use tracing::info;
 
+use adapter_alertmanager::{AlertmanagerClient, AlertmanagerConfig};
+use adapter_clickhouse::ClickHouseBusinessEventRepository;
+use adapter_etcd::{EtcdClient, EtcdConfig};
 use api::proto::authorization::authorization_service_server::AuthorizationServiceServer;
 use api::proto::policy::policy_service_server::PolicyServiceServer;
 use api::proto::rbac::rbac_service_server::RbacServiceServer;
 use api::{AuthorizationServiceImpl, PolicyServiceImpl, RbacServiceImpl};
 use application::policy::PolicyCommandHandler;
+use infrastructure::events::kafka_adapter::KafkaDomainEventPublisherAdapter;
+use infrastructure::events::{
+    BroadcastEventPublisher, ClickHouseEventHandler, DomainEventPublisher, KafkaEventPublisher,
+};
 use infrastructure::persistence::{
-    OutboxPublisher, PostgresOutboxRepository, PostgresPermissionRepository,
+    OutboxProcessor, PostgresOutboxRepository, PostgresPermissionRepository,
     PostgresPolicyRepository, PostgresRoleRepository, PostgresUnitOfWorkFactory,
     PostgresUserRoleRepository,
 };
+use secrecy::{ExposeSecret, Secret};
 
 /// 文件描述符集 (用于 gRPC 反射)
 pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("iam_access_descriptor");
@@ -54,24 +62,133 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 初始化 Unit of Work
         let uow_factory = Arc::new(PostgresUnitOfWorkFactory::new(pool.clone()));
 
-        // 初始化 EventPublisher (Redis)
-        use ports::EventPublisher;
-        use infrastructure::events::RedisEventPublisher;
-        use secrecy::ExposeSecret;
+        // 初始化 Alertmanager Client (可选)
+        let _alertmanager_client: Option<Arc<AlertmanagerClient>> = if let Some(monitoring) =
+            &config.monitoring
+        {
+            if let Some(am_config) = &monitoring.alertmanager {
+                let mut adapter_config =
+                    AlertmanagerConfig::from_host_port(&am_config.host, am_config.port);
+                if let (Some(username), Some(password)) = (&am_config.username, &am_config.password)
+                {
+                    adapter_config =
+                        adapter_config.with_basic_auth(username, password.expose_secret());
+                }
+                match AlertmanagerClient::new(adapter_config).await {
+                    Ok(client) => {
+                        info!("Alertmanager client initialized");
+                        Some(Arc::new(client))
+                    }
+                    Err(e) => {
+                        tracing::error!("Failed to initialize Alertmanager client: {}", e);
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
 
-        let redis_url = config.redis.url.expose_secret();
-        let event_publisher =
-            RedisEventPublisher::new(redis_url, "iam_access_events").map_err(|e| {
-                errors::AppError::internal(format!("Failed to connect to Redis: {}", e))
+        // 初始化 Etcd (分布式锁) (可选)
+        // 初始化 Etcd (分布式锁) (可选)
+        let _etcd_client: Option<Arc<EtcdClient>> = if let Some(etcd_config) = &config.etcd {
+            let endpoint = format!("{}:{}", etcd_config.host, etcd_config.port);
+            let mut adapter_config = EtcdConfig::from_endpoint(endpoint);
+
+            if let (Some(user), Some(password)) = (&etcd_config.username, &etcd_config.password) {
+                adapter_config =
+                    adapter_config.with_auth(user.clone(), password.expose_secret().clone());
+            }
+
+            match EtcdClient::new(adapter_config).await {
+                Ok(client) => {
+                    info!("Etcd client initialized");
+                    Some(Arc::new(client))
+                }
+                Err(e) => {
+                    tracing::error!("Failed to initialize Etcd client: {}", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        // 创建 EtcdLockService (如果 Etcd 可用)
+        // 注意：目前业务层可能还没直接使用 LockService，这里先初始化备用，或直接作为 LockService 实现注入。
+        // 目前 iam-access 似乎没有直接依赖 LockService 的业务，但 Plan 中提到了集成。
+
+        // 初始化 EventPublisher (Kafka)
+        let mut event_publishers: Vec<Arc<dyn DomainEventPublisher>> = Vec::new();
+
+        use infrastructure::events::KafkaEventPublisher;
+
+        let kafka_config = config
+            .mq
+            .as_ref()
+            .and_then(|mq| mq.kafka.as_ref())
+            .ok_or_else(|| {
+                errors::AppError::internal(
+                    "Kafka configuration is required but not found (mq.kafka)",
+                )
             })?;
-        let event_publisher = Arc::new(event_publisher);
+        let kafka_publisher = Arc::new(KafkaEventPublisher::new(kafka_config).map_err(|e| {
+            errors::AppError::internal(format!("Failed to create Kafka publisher: {}", e))
+        })?);
 
-        // 启动 Outbox 发布器 (后台)
-        let outbox_publisher = OutboxPublisher::new(outbox_repo, event_publisher.clone());
-        tokio::spawn(async move {
-            outbox_publisher.start().await;
-        });
-        info!("Outbox publisher started");
+        // 添加 Kafka 适配器到广播列表
+        event_publishers.push(Arc::new(KafkaDomainEventPublisherAdapter::new(
+            kafka_publisher,
+        )));
+
+        // 初始化 ClickHouse (Audit Log) (可选)
+        if let Some(clickhouse_config) = &config.clickhouse {
+            // 使用 adapter_clickhouse::ClickHouseConfig
+            let mut adapter_config = adapter_clickhouse::ClickHouseConfig::new(
+                clickhouse_config.url.expose_secret().clone(),
+                &clickhouse_config.database,
+            );
+
+            if let Some(user) = &clickhouse_config.user {
+                if let Some(password) = &clickhouse_config.password {
+                    adapter_config = adapter_config.with_auth(user, password.expose_secret());
+                }
+            }
+
+            match adapter_clickhouse::ClickHousePool::new(adapter_config) {
+                Ok(pool) => {
+                    let pool = Arc::new(pool);
+                    let repo = Arc::new(ClickHouseBusinessEventRepository::new(
+                        pool,
+                        "business_events",
+                    ));
+
+                    let ch_handler = ClickHouseEventHandler::new(repo);
+                    event_publishers.push(Arc::new(ch_handler));
+                    info!("ClickHouse event handler initialized");
+                }
+                Err(e) => {
+                    tracing::error!("Failed to initialize ClickHouse pool: {}", e);
+                }
+            }
+        }
+        let broadcast_publisher = Arc::new(BroadcastEventPublisher::new(event_publishers));
+
+        // 启动 Outbox Processor (替代 OutboxPublisher)
+        // 配置可以从 config loading，这里暂时使用默认或简单配置
+        use infrastructure::persistence::outbox_processor::OutboxProcessorConfig;
+        let processor_config = OutboxProcessorConfig::default(); // 可以根据需要调整
+
+        let outbox_processor = Arc::new(OutboxProcessor::new(
+            outbox_repo,
+            broadcast_publisher,
+            processor_config,
+        ));
+
+        let _processor_handle = outbox_processor.start();
+        info!("Outbox processor started");
 
         // 初始化增强的缓存
         use infrastructure::cache::{AuthCacheConfig, CacheStrategyConfig, create_enhanced_cache};

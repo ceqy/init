@@ -16,6 +16,13 @@ domain-core = { workspace = true }
 cqrs-core = { workspace = true }
 event-core = { workspace = true }
 adapter-postgres = { workspace = true }
+adapter-clickhouse = { path = "../../crates/adapters/clickhouse" }
+adapter-elasticsearch = { path = "../../crates/adapters/elasticsearch" }
+adapter-minio = { path = "../../crates/adapters/minio" }
+adapter-etcd = { path = "../../crates/adapters/etcd" }
+adapter-rabbitmq = { path = "../../crates/adapters/rabbitmq" }
+adapter-alertmanager = { path = "../../crates/adapters/alertmanager" }
+adapter-kafka = { path = "../../crates/adapters/kafka" }
 adapter-redis = { workspace = true }
 adapter-email = { workspace = true }
 bootstrap = { workspace = true }

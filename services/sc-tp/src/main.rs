@@ -37,7 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pool = infra.postgres_pool();
 
         // Initialize repository
-        let repo = Arc::new(PostgresRepository::new(pool));
+        let repo = Arc::new(PostgresRepository::new(Arc::new(pool)));
         info!("Repository initialized");
 
         // Initialize handler

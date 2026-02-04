@@ -13,6 +13,9 @@ mod error;
 mod infrastructure;
 
 use std::sync::Arc;
+use std::time::Duration;
+use tracing::{info, error};
+use crate::infrastructure::events::{ClickHouseEventHandler, ElasticsearchEventHandler};
 
 use api::grpc::{
     audit_proto::audit_service_server::AuditServiceServer, audit_service::AuditServiceImpl,
@@ -21,6 +24,8 @@ use api::grpc::{
     user_proto::user_service_server::UserServiceServer, user_service::UserServiceImpl,
 };
 // Auth handlers are used indirectly via the service - keeping module export
+use adapter_email::{EmailClient, EmailSender};
+use adapter_postgres::PostgresOutbox;
 use application::handlers::oauth::{AuthorizeHandler, CreateClientHandler, TokenHandler};
 use application::handlers::user::{
     SendEmailVerificationHandler, SendPhoneVerificationHandler, VerifyEmailHandler,
@@ -28,8 +33,6 @@ use application::handlers::user::{
 };
 use application::listeners::NotificationListener;
 use async_trait::async_trait;
-use adapter_email::{EmailClient, EmailSender};
-use adapter_postgres::PostgresOutbox;
 use bootstrap::{Infrastructure, run_server};
 use domain::repositories::auth::{
     BackupCodeRepository, PasswordResetRepository, SessionRepository, WebAuthnCredentialRepository,
@@ -46,8 +49,8 @@ use domain::services::oauth::OAuthService;
 use domain::services::user::{EmailVerificationService, PhoneVerificationService, SmsSender};
 use infrastructure::cache::{AuthCache, RedisAuthCache};
 use infrastructure::events::{
-    BroadcastEventPublisher, EventPublisher, EventStoreRepository, OutboxProcessor,
-    OutboxProcessorConfig, PostgresEventStore, PostgresEventStoreRepository, RedisEventPublisher,
+    BroadcastEventPublisher, EventPublisher, EventStoreRepository, KafkaEventPublisher,
+    OutboxProcessor, OutboxProcessorConfig, PostgresEventStore, PostgresEventStoreRepository,
 };
 use infrastructure::persistence::auth::{
     PostgresBackupCodeRepository, PostgresPasswordResetRepository, PostgresSessionRepository,
@@ -62,6 +65,12 @@ use infrastructure::persistence::user::{
     PostgresUserRepository,
 };
 use secrecy::ExposeSecret;
+use adapter_minio;
+use adapter_etcd;
+use adapter_rabbitmq;
+use adapter_alertmanager;
+use infrastructure::lock::etcd_lock_service::EtcdLockService;
+use domain::services::lock::LockService;
 
 use ports::{CachePort, OutboxPort};
 use tonic::transport::Server;
@@ -72,11 +81,7 @@ struct NoOpSmsSender;
 
 #[async_trait]
 impl SmsSender for NoOpSmsSender {
-    async fn send_verification_code(
-        &self,
-        _phone: &str,
-        _code: &str,
-    ) -> errors::AppResult<()> {
+    async fn send_verification_code(&self, _phone: &str, _code: &str) -> errors::AppResult<()> {
         Ok(())
     }
 }
@@ -113,30 +118,110 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let email_client = Arc::new(EmailClient::new(email_config));
         let email_sender: Arc<dyn EmailSender> = email_client;
 
+        // 组装 Repositories (部分提前初始化，因为事件处理器依赖它们)
+        let user_repo: Arc<dyn UserRepository> =
+            Arc::new(PostgresUserRepository::new(pool.clone()));
+
         // 组装事件监听器
         let notification_listener: Arc<dyn EventPublisher> = Arc::new(NotificationListener::new(email_sender.clone()));
 
-        // 组装 Redis 事件发布器
-        let redis_event_publisher = RedisEventPublisher::new(config.redis.url.expose_secret(), "domain_events")
-            .map_err(|e| errors::AppError::internal(format!("Failed to connect to Redis: {}", e)))?;
-        let redis_event_publisher: Arc<dyn EventPublisher> = Arc::new(redis_event_publisher);
+        // 组装 Kafka 事件发布器
+        let kafka_config = config.mq.as_ref()
+            .and_then(|mq| mq.kafka.as_ref())
+            .ok_or_else(|| {
+                errors::AppError::internal("Kafka configuration is required but not found (mq.kafka)")
+            })?;
+        let kafka_event_publisher = KafkaEventPublisher::new(kafka_config, "domain_events")
+            .map_err(|e| errors::AppError::internal(format!("Failed to create Kafka publisher: {}", e)))?;
+        let kafka_event_publisher: Arc<dyn EventPublisher> = Arc::new(kafka_event_publisher);
 
         // 克隆一份用于 Outbox 处理器
-        let redis_event_publisher_for_outbox = redis_event_publisher.clone();
+        let kafka_event_publisher_for_outbox = kafka_event_publisher.clone();
 
-        // 组装广播事件发布器（组合 EventStore, Listener, Redis）
-        let event_publisher: Arc<dyn EventPublisher> = Arc::new(BroadcastEventPublisher::new(vec![
+        // 组装 ClickHouse 事件处理器 (如果配置存在)
+        let clickhouse_event_handler: Option<Arc<dyn EventPublisher>> = if let Some(clickhouse_config) = &config.clickhouse {
+            use secrecy::ExposeSecret;
+            let mut adapter_config = adapter_clickhouse::ClickHouseConfig::new(
+                clickhouse_config.url.expose_secret(),
+                &clickhouse_config.database,
+            )
+            .with_pool(clickhouse_config.pool_min, clickhouse_config.pool_max)
+            .with_connection_timeout(std::time::Duration::from_secs(clickhouse_config.connection_timeout_secs))
+            .with_idle_timeout(std::time::Duration::from_secs(clickhouse_config.idle_timeout_secs))
+            .with_retry(
+                clickhouse_config.retry_max_attempts,
+                std::time::Duration::from_millis(clickhouse_config.retry_initial_delay_ms),
+                std::time::Duration::from_millis(clickhouse_config.retry_max_delay_ms),
+            )
+            .with_batch(
+                clickhouse_config.batch_size,
+                std::time::Duration::from_secs(clickhouse_config.batch_timeout_secs),
+            );
+
+            if let Some(user) = &clickhouse_config.user {
+                if let Some(password) = &clickhouse_config.password {
+                    adapter_config = adapter_config.with_auth(user, password.expose_secret());
+                }
+            }
+
+            let clickhouse_pool = Arc::new(adapter_clickhouse::ClickHousePool::new(adapter_config)
+                .map_err(|e| errors::AppError::internal(format!("Failed to create ClickHouse pool: {}", e)))?);
+            
+            let business_event_repo = Arc::new(adapter_clickhouse::ClickHouseBusinessEventRepository::new(
+                clickhouse_pool,
+                "business_events",
+            ));
+
+            let handler = ClickHouseEventHandler::new(business_event_repo);
+            Some(Arc::new(handler))
+        } else {
+            None
+        };
+
+        // 组装 Elasticsearch 事件处理器 (如果配置存在)
+        let elasticsearch_event_handler: Option<Arc<dyn EventPublisher>> = if let Some(es_config) = &config.elasticsearch {
+            use secrecy::ExposeSecret;
+            let adapter_config = adapter_elasticsearch::ElasticsearchConfig::new(
+                &es_config.url,
+                &es_config.username,
+                es_config.password.expose_secret(),
+            );
+            
+            let es_client = Arc::new(adapter_elasticsearch::ElasticsearchClient::new(adapter_config).await
+                .map_err(|e| errors::AppError::internal(format!("Failed to create Elasticsearch client: {}", e)))?);
+
+            let es_repo = Arc::new(crate::infrastructure::persistence::user::ElasticsearchUserRepository::new(
+                es_client,
+                "users",
+            ));
+
+            let handler = ElasticsearchEventHandler::new(es_repo, user_repo.clone());
+            Some(Arc::new(handler))
+        } else {
+            None
+        };
+
+        // 组装广播事件发布器（组合 EventStore, Listener, Kafka, ClickHouse, Elasticsearch）
+        let mut event_publishers = vec![
             event_store_publisher,
             notification_listener,
-            redis_event_publisher,
-        ]));
+            kafka_event_publisher,
+        ];
+
+        if let Some(handler) = clickhouse_event_handler {
+            event_publishers.push(handler);
+        }
+
+        if let Some(handler) = elasticsearch_event_handler {
+            event_publishers.push(handler);
+        }
+
+        let event_publisher: Arc<dyn EventPublisher> = Arc::new(BroadcastEventPublisher::new(event_publishers));
 
         // 密码重置配置
         let password_reset_config = config.password_reset.clone();
 
         // 组装 Repositories（依赖 domain trait）
-        let user_repo: Arc<dyn UserRepository> =
-            Arc::new(PostgresUserRepository::new(pool.clone()));
         let session_repo: Arc<dyn SessionRepository> =
             Arc::new(PostgresSessionRepository::new(pool.clone()));
         let backup_code_repo: Arc<dyn BackupCodeRepository> =
@@ -167,7 +252,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             user_repo.clone(),
             session_repo,
             backup_code_repo,
-            password_reset_repo,
+            password_reset_repo.clone(),
             token_service.clone(),
             totp_service,
             webauthn_service,
@@ -215,15 +300,122 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             uow_factory.clone(),
         ));
 
+        // 组装 Storage Service (MinIO)
+        let storage_service: Option<Arc<dyn crate::domain::services::storage::StorageService>> = if let Some(minio_config) = &config.minio {
+            use secrecy::ExposeSecret;
+            let adapter_config = adapter_minio::MinioConfig {
+                endpoint: minio_config.endpoint.clone(),
+                access_key: minio_config.access_key.expose_secret().clone(),
+                secret_key: minio_config.secret_key.expose_secret().clone(),
+                region: minio_config.region.clone().unwrap_or_else(|| "us-east-1".to_string()),
+                use_ssl: minio_config.endpoint.starts_with("https"),
+                default_bucket: None,
+            };
+
+            let client = adapter_minio::MinioClient::new(adapter_config, "avatars").await
+                .map_err(|e| errors::AppError::internal(format!("Failed to create MinIO client: {}", e)))?;
+            
+            Some(Arc::new(crate::infrastructure::storage::MinioStorageService::new(Arc::new(client))))
+        } else {
+            None
+        };
+
+        // 组装 Lock Service (Etcd)
+        let lock_service: Option<Arc<dyn LockService>> = if let Some(etcd_config) = &config.etcd {
+            use secrecy::ExposeSecret;
+            let endpoints = vec![format!("{}:{}", etcd_config.host, etcd_config.port)];
+            
+            let adapter_config = adapter_etcd::EtcdConfig {
+                endpoints,
+                username: etcd_config.username.clone(),
+                password: etcd_config.password.as_ref().map(|p| p.expose_secret().clone()),
+                connect_timeout_secs: 5,
+            };
+
+            let client = adapter_etcd::EtcdClient::new(adapter_config).await
+                .map_err(|e| errors::AppError::internal(format!("Failed to create Etcd client: {}", e)))?;
+            
+            let client = Arc::new(tokio::sync::Mutex::new(client));
+            Some(Arc::new(EtcdLockService::new(client)))
+        } else {
+            None
+        };
+
+        // 组装 RabbitMQ (可选/备选)
+        let _rabbitmq_client: Option<Arc<adapter_rabbitmq::RabbitMQClient>> = if let Some(mq_config) = &config.mq {
+            if let Some(rmq_config) = &mq_config.rabbitmq {
+                use secrecy::ExposeSecret;
+                // 优先使用 connection_string，如果不存在则使用 host/port/auth 构造
+                let adapter_config = if let Some(conn_str) = &rmq_config.connection_string {
+                    adapter_rabbitmq::RabbitMQConfig::new(conn_str.expose_secret().clone())
+                } else {
+                     adapter_rabbitmq::RabbitMQConfig::from_parts(
+                        &rmq_config.host,
+                        rmq_config.amqp_port,
+                        &rmq_config.username,
+                        rmq_config.password.expose_secret(),
+                    )
+                };
+
+                match adapter_rabbitmq::RabbitMQClient::new(adapter_config).await {
+                    Ok(client) => {
+                        info!("RabbitMQ client initialized");
+                        Some(Arc::new(client))
+                    },
+                    Err(e) => {
+                        return Err(Box::new(errors::AppError::internal(format!("Failed to create RabbitMQ client: {}", e))) as Box<dyn std::error::Error>);
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        
+        // 组装 Alertmanager (可选)
+        // 类似于 RabbitMQ，目前仅初始化 Client 备用
+        let _alertmanager_client: Option<Arc<adapter_alertmanager::AlertmanagerClient>> = if let Some(monitoring_config) = &config.monitoring {
+            if let Some(am_config) = &monitoring_config.alertmanager {
+                use secrecy::ExposeSecret;
+                
+                let mut adapter_config = adapter_alertmanager::AlertmanagerConfig::from_host_port(
+                    &am_config.host,
+                    am_config.port
+                );
+                
+                if let (Some(username), Some(password)) = (&am_config.username, &am_config.password) {
+                    adapter_config = adapter_config.with_basic_auth(username, password.expose_secret());
+                }
+
+                match adapter_alertmanager::AlertmanagerClient::new(adapter_config).await {
+                    Ok(client) => {
+                        info!("Alertmanager client initialized");
+                        Some(Arc::new(client))
+                    },
+                    Err(e) => {
+                        error!("Failed to initialize Alertmanager client: {}", e);
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         // 组装 UserService
         let user_service = UserServiceImpl::new(
             user_repo.clone(),
             token_service.clone(),
             event_publisher.clone(),
+            storage_service,
             send_email_verification_handler,
             verify_email_handler,
             send_phone_verification_handler,
             verify_phone_handler,
+            lock_service,
             uow_factory.clone(),
         );
 
@@ -258,7 +450,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let outbox: Arc<dyn OutboxPort> = Arc::new(PostgresOutbox::new(pool.clone()));
         let outbox_processor = Arc::new(OutboxProcessor::new(
             outbox,
-            redis_event_publisher_for_outbox,
+            kafka_event_publisher_for_outbox,
             OutboxProcessorConfig::default(),
         ));
 
@@ -267,7 +459,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let shutdown_token = CancellationToken::new();
         let outbox_shutdown_token = shutdown_token.clone();
 
-        let outbox_handle = outbox_processor.clone().start(outbox_shutdown_token);
+        let _outbox_handle = outbox_processor.clone().start(outbox_shutdown_token);
         tracing::info!("Outbox processor started");
 
         // 组装 CleanupTask
@@ -319,7 +511,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             shutdown_token_spawn.cancel();
         });
 
-        Ok(router)
+        Ok(router) as Result<tonic::transport::server::Router, Box<dyn std::error::Error>>
     })
     .await?;
 

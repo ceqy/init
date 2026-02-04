@@ -82,7 +82,7 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
             "Saving email verification"
         );
 
-        sqlx::query!(
+        sqlx::query(
             r#"
             INSERT INTO email_verifications (
                 id, user_id, tenant_id, email, code, status, 
@@ -90,16 +90,16 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             "#,
-            verification.id.0,
-            verification.user_id.0,
-            verification.tenant_id.0,
-            verification.email,
-            verification.code,
-            Self::status_to_string(&verification.status),
-            verification.expires_at,
-            verification.verified_at,
-            verification.created_at
         )
+        .bind(verification.id.0)
+        .bind(verification.user_id.0)
+        .bind(verification.tenant_id.0)
+        .bind(&verification.email)
+        .bind(&verification.code)
+        .bind(Self::status_to_string(&verification.status))
+        .bind(verification.expires_at)
+        .bind(verification.verified_at)
+        .bind(verification.created_at)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -118,16 +118,16 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     ) -> AppResult<Option<EmailVerification>> {
         debug!(verification_id = %id, tenant_id = %tenant_id, "Finding email verification by ID");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, EmailVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, email, code, status,
                    expires_at, verified_at, created_at
             FROM email_verifications
             WHERE id = $1 AND tenant_id = $2
             "#,
-            id.0,
-            tenant_id.0
         )
+        .bind(id.0)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -155,7 +155,7 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     ) -> AppResult<Option<EmailVerification>> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Finding latest email verification by user ID");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, EmailVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, email, code, status,
                    expires_at, verified_at, created_at
@@ -164,9 +164,9 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -194,7 +194,7 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     ) -> AppResult<Option<EmailVerification>> {
         debug!(email = %email, tenant_id = %tenant_id, "Finding latest email verification by email");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, EmailVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, email, code, status,
                    expires_at, verified_at, created_at
@@ -203,9 +203,9 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            email,
-            tenant_id.0
         )
+        .bind(email)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -229,16 +229,16 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     async fn update(&self, verification: &EmailVerification) -> AppResult<()> {
         debug!(verification_id = %verification.id, "Updating email verification");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             UPDATE email_verifications
             SET status = $1, verified_at = $2
             WHERE id = $3
             "#,
-            Self::status_to_string(&verification.status),
-            verification.verified_at,
-            verification.id.0
         )
+        .bind(Self::status_to_string(&verification.status))
+        .bind(verification.verified_at)
+        .bind(verification.id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -257,13 +257,13 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     async fn delete_expired(&self, tenant_id: &TenantId) -> AppResult<u64> {
         debug!(tenant_id = %tenant_id, "Deleting expired email verifications");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM email_verifications
             WHERE tenant_id = $1 AND expires_at < NOW()
             "#,
-            tenant_id.0
         )
+        .bind(tenant_id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -279,11 +279,11 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     async fn delete_all_expired(&self) -> AppResult<u64> {
         debug!("Deleting all expired email verifications");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM email_verifications
             WHERE expires_at < NOW()
-            "#
+            "#,
         )
         .execute(&self.pool)
         .await
@@ -300,17 +300,17 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
     async fn count_today_by_user(&self, user_id: &UserId, tenant_id: &TenantId) -> AppResult<i64> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Counting today's email verifications");
 
-        let row = sqlx::query!(
+        let row: (i64,) = sqlx::query_as(
             r#"
-            SELECT COUNT(*) as count
+            SELECT COUNT(*) 
             FROM email_verifications
             WHERE user_id = $1 
               AND tenant_id = $2
               AND created_at >= CURRENT_DATE
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
@@ -318,6 +318,6 @@ impl EmailVerificationRepository for PostgresEmailVerificationRepository {
             AppError::database(format!("Failed to count verifications: {}", e))
         })?;
 
-        Ok(row.count.unwrap_or(0))
+        Ok(row.0)
     }
 }

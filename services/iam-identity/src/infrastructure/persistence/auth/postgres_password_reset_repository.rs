@@ -52,21 +52,21 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn save(&self, token: &PasswordResetToken) -> AppResult<()> {
         debug!(token_id = %token.id, user_id = %token.user_id, "Saving password reset token");
 
-        sqlx::query!(
+        sqlx::query(
             r#"
             INSERT INTO password_reset_tokens (
                 id, user_id, token_hash, expires_at, used, used_at, created_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             "#,
-            token.id.0,
-            token.user_id.0,
-            token.token_hash,
-            token.expires_at,
-            token.used,
-            token.used_at,
-            token.created_at
         )
+        .bind(token.id.0)
+        .bind(token.user_id.0)
+        .bind(&token.token_hash)
+        .bind(token.expires_at)
+        .bind(token.used)
+        .bind(token.used_at)
+        .bind(token.created_at)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -85,7 +85,7 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     ) -> AppResult<Option<PasswordResetToken>> {
         debug!(token_id = %id, tenant_id = %tenant_id, "Finding password reset token by ID");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, PasswordResetTokenRow>(
             r#"
             SELECT prt.id, prt.user_id, prt.token_hash, prt.expires_at, 
                    prt.used, prt.used_at, prt.created_at
@@ -93,9 +93,9 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
             INNER JOIN users u ON prt.user_id = u.id
             WHERE prt.id = $1 AND u.tenant_id = $2
             "#,
-            id.0,
-            tenant_id.0
         )
+        .bind(id.0)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -122,7 +122,7 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     ) -> AppResult<Option<PasswordResetToken>> {
         debug!(tenant_id = %tenant_id, "Finding password reset token by hash");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, PasswordResetTokenRow>(
             r#"
             SELECT prt.id, prt.user_id, prt.token_hash, prt.expires_at, 
                    prt.used, prt.used_at, prt.created_at
@@ -132,9 +132,9 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
             ORDER BY prt.created_at DESC
             LIMIT 1
             "#,
-            token_hash,
-            tenant_id.0
         )
+        .bind(token_hash)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -157,16 +157,16 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn update(&self, token: &PasswordResetToken) -> AppResult<()> {
         debug!(token_id = %token.id, "Updating password reset token");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             UPDATE password_reset_tokens
             SET used = $1, used_at = $2
             WHERE id = $3
             "#,
-            token.used,
-            token.used_at,
-            token.id.0
         )
+        .bind(token.used)
+        .bind(token.used_at)
+        .bind(token.id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -185,18 +185,18 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn mark_as_used(&self, id: &PasswordResetTokenId, tenant_id: &TenantId) -> AppResult<()> {
         debug!(token_id = %id, tenant_id = %tenant_id, "Marking password reset token as used");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             UPDATE password_reset_tokens prt
             SET used = TRUE, used_at = NOW()
             FROM users u
-            WHERE prt.id = $1 
+            WHERE prt.id = $1
               AND prt.user_id = u.id 
               AND u.tenant_id = $2
             "#,
-            id.0,
-            tenant_id.0
         )
+        .bind(id.0)
+        .bind(tenant_id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -215,17 +215,17 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn delete_by_user_id(&self, user_id: &UserId, tenant_id: &TenantId) -> AppResult<()> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Deleting password reset tokens for user");
 
-        sqlx::query!(
+        sqlx::query(
             r#"
             DELETE FROM password_reset_tokens prt
             USING users u
-            WHERE prt.user_id = $1 
+            WHERE prt.user_id = $1
               AND prt.user_id = u.id 
               AND u.tenant_id = $2
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -240,7 +240,7 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn delete_expired(&self, tenant_id: &TenantId) -> AppResult<u64> {
         debug!(tenant_id = %tenant_id, "Deleting expired password reset tokens");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM password_reset_tokens prt
             USING users u
@@ -248,8 +248,8 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
               AND prt.user_id = u.id 
               AND u.tenant_id = $1
             "#,
-            tenant_id.0
         )
+        .bind(tenant_id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -265,11 +265,11 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     async fn delete_all_expired(&self) -> AppResult<u64> {
         debug!("Deleting all expired password reset tokens");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM password_reset_tokens
             WHERE expires_at < NOW()
-            "#
+            "#,
         )
         .execute(&self.pool)
         .await
@@ -293,19 +293,19 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
     ) -> AppResult<i64> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Counting unused password reset tokens");
 
-        let row = sqlx::query!(
+        let row: (i64,) = sqlx::query_as(
             r#"
-            SELECT COUNT(*) as count
+            SELECT COUNT(*) 
             FROM password_reset_tokens prt
             INNER JOIN users u ON prt.user_id = u.id
-            WHERE prt.user_id = $1 
+            WHERE prt.user_id = $1
               AND u.tenant_id = $2
               AND prt.used = FALSE 
               AND prt.expires_at > NOW()
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
@@ -313,6 +313,6 @@ impl PasswordResetRepository for PostgresPasswordResetRepository {
             AppError::database(format!("Failed to count unused tokens: {}", e))
         })?;
 
-        Ok(row.count.unwrap_or(0))
+        Ok(row.0)
     }
 }

@@ -10,6 +10,12 @@ pub struct DistributedLock {
     key: Vec<u8>,
 }
 
+impl DistributedLock {
+    pub fn key(&self) -> &[u8] {
+        &self.key
+    }
+}
+
 impl EtcdClient {
     /// 获取分布式锁
     pub async fn lock(&mut self, name: &str, ttl_secs: i64) -> AppResult<DistributedLock> {
@@ -39,10 +45,18 @@ impl EtcdClient {
 
     /// 释放分布式锁
     pub async fn unlock(&mut self, lock: DistributedLock) -> AppResult<()> {
-        debug!("Releasing lock");
+        self.unlock_with_key(&lock.key).await
+    }
+
+    /// 通过键释放分布式锁
+    pub async fn unlock_with_key(&mut self, key: &[u8]) -> AppResult<()> {
+        debug!(
+            "Releasing lock with key: {:?}",
+            String::from_utf8_lossy(key)
+        );
 
         self.inner()
-            .unlock(lock.key)
+            .unlock(key)
             .await
             .map_err(|e| AppError::internal(format!("Failed to release lock: {}", e)))?;
 

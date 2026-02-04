@@ -1,0 +1,3 @@
+# sqlx configuration
+# Use offline mode to avoid needing a running database during compilation
+offline = true

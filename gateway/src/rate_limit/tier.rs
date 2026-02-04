@@ -15,6 +15,7 @@ impl UserTier {
     /// 4. Anonymous: 未认证
     pub fn from_auth_context(auth_context: Option<&AuthContext>) -> Self {
         if let Some(ctx) = auth_context {
+            // 优先使用 Claims 的 helper 方法（支持复杂匹配），或者直接使用 from_permissions
             if ctx.claims.has_permission("rate_limit:vip") {
                 return Self::Vip;
             }
@@ -25,6 +26,17 @@ impl UserTier {
         } else {
             Self::Anonymous
         }
+    }
+
+    /// 从权限列表检测用户等级
+    pub fn from_permissions(permissions: &[String]) -> Self {
+        if permissions.iter().any(|p| p == "rate_limit:vip") {
+            return Self::Vip;
+        }
+        if permissions.iter().any(|p| p == "rate_limit:premium") {
+            return Self::Premium;
+        }
+        Self::Standard
     }
 }
 

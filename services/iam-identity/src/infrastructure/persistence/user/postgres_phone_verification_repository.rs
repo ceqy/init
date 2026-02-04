@@ -82,7 +82,7 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
             "Saving phone verification"
         );
 
-        sqlx::query!(
+        sqlx::query(
             r#"
             INSERT INTO phone_verifications (
                 id, user_id, tenant_id, phone, code, status, 
@@ -90,16 +90,16 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             "#,
-            verification.id.0,
-            verification.user_id.0,
-            verification.tenant_id.0,
-            verification.phone,
-            verification.code,
-            Self::status_to_string(&verification.status),
-            verification.expires_at,
-            verification.verified_at,
-            verification.created_at
         )
+        .bind(verification.id.0)
+        .bind(verification.user_id.0)
+        .bind(verification.tenant_id.0)
+        .bind(&verification.phone)
+        .bind(&verification.code)
+        .bind(Self::status_to_string(&verification.status))
+        .bind(verification.expires_at)
+        .bind(verification.verified_at)
+        .bind(verification.created_at)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -118,16 +118,16 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     ) -> AppResult<Option<PhoneVerification>> {
         debug!(verification_id = %id, tenant_id = %tenant_id, "Finding phone verification by ID");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, PhoneVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, phone, code, status,
                    expires_at, verified_at, created_at
             FROM phone_verifications
             WHERE id = $1 AND tenant_id = $2
             "#,
-            id.0,
-            tenant_id.0
         )
+        .bind(id.0)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -155,7 +155,7 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     ) -> AppResult<Option<PhoneVerification>> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Finding latest phone verification by user ID");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, PhoneVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, phone, code, status,
                    expires_at, verified_at, created_at
@@ -164,9 +164,9 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -194,7 +194,7 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     ) -> AppResult<Option<PhoneVerification>> {
         debug!(phone = %phone, tenant_id = %tenant_id, "Finding latest phone verification by phone");
 
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, PhoneVerificationRow>(
             r#"
             SELECT id, user_id, tenant_id, phone, code, status,
                    expires_at, verified_at, created_at
@@ -203,9 +203,9 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            phone,
-            tenant_id.0
         )
+        .bind(phone)
+        .bind(tenant_id.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
@@ -229,16 +229,16 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     async fn update(&self, verification: &PhoneVerification) -> AppResult<()> {
         debug!(verification_id = %verification.id, "Updating phone verification");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             UPDATE phone_verifications
             SET status = $1, verified_at = $2
             WHERE id = $3
             "#,
-            Self::status_to_string(&verification.status),
-            verification.verified_at,
-            verification.id.0
         )
+        .bind(Self::status_to_string(&verification.status))
+        .bind(verification.verified_at)
+        .bind(verification.id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -257,13 +257,13 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     async fn delete_expired(&self, tenant_id: &TenantId) -> AppResult<u64> {
         debug!(tenant_id = %tenant_id, "Deleting expired phone verifications");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM phone_verifications
             WHERE tenant_id = $1 AND expires_at < NOW()
             "#,
-            tenant_id.0
         )
+        .bind(tenant_id.0)
         .execute(&self.pool)
         .await
         .map_err(|e| {
@@ -279,11 +279,11 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     async fn delete_all_expired(&self) -> AppResult<u64> {
         debug!("Deleting all expired phone verifications");
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
             DELETE FROM phone_verifications
             WHERE expires_at < NOW()
-            "#
+            "#,
         )
         .execute(&self.pool)
         .await
@@ -300,17 +300,17 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
     async fn count_today_by_user(&self, user_id: &UserId, tenant_id: &TenantId) -> AppResult<i64> {
         debug!(user_id = %user_id, tenant_id = %tenant_id, "Counting today's phone verifications");
 
-        let row = sqlx::query!(
+        let row: (i64,) = sqlx::query_as(
             r#"
-            SELECT COUNT(*) as count
+            SELECT COUNT(*) 
             FROM phone_verifications
             WHERE user_id = $1 
               AND tenant_id = $2
               AND created_at >= CURRENT_DATE
             "#,
-            user_id.0,
-            tenant_id.0
         )
+        .bind(user_id.0)
+        .bind(tenant_id.0)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| {
@@ -318,6 +318,6 @@ impl PhoneVerificationRepository for PostgresPhoneVerificationRepository {
             AppError::database(format!("Failed to count verifications: {}", e))
         })?;
 
-        Ok(row.count.unwrap_or(0))
+        Ok(row.0)
     }
 }
