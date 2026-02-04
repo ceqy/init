@@ -2,7 +2,7 @@
 
 use crate::config::EtcdConfig;
 use errors::{AppError, AppResult};
-use etcd_client::{Client, ConnectOptions, GetOptions, PutOptions};
+use etcd_client::{Client, Compare, CompareOp, ConnectOptions, GetOptions, PutOptions, Txn, TxnOp};
 use std::time::Duration;
 use tracing::{debug, info};
 
@@ -77,7 +77,8 @@ impl EtcdClient {
             .map_err(|e| AppError::internal(format!("Failed to get key: {}", e)))?;
 
         if let Some(kv) = response.kvs().first() {
-            let value = kv.value_str()
+            let value = kv
+                .value_str()
                 .map_err(|e| AppError::internal(format!("Invalid UTF-8 value: {}", e)))?
                 .to_string();
             Ok(Some(value))
@@ -99,10 +100,12 @@ impl EtcdClient {
 
         let mut result = Vec::new();
         for kv in response.kvs() {
-            let key = kv.key_str()
+            let key = kv
+                .key_str()
                 .map_err(|e| AppError::internal(format!("Invalid UTF-8 key: {}", e)))?
                 .to_string();
-            let value = kv.value_str()
+            let value = kv
+                .value_str()
                 .map_err(|e| AppError::internal(format!("Invalid UTF-8 value: {}", e)))?
                 .to_string();
             result.push((key, value));
@@ -135,5 +138,147 @@ impl EtcdClient {
     /// 获取配置
     pub fn config(&self) -> &EtcdConfig {
         &self.config
+    }
+
+    /// 执行事务操作
+    ///
+    /// 事务提供原子性的多操作执行，支持条件判断
+    ///
+    /// # 参数
+    /// - `txn`: 事务构建器
+    ///
+    /// # 返回
+    /// 返回事务执行结果
+    pub async fn transaction(&mut self, txn: Txn) -> AppResult<TxnResponse> {
+        debug!("Executing transaction");
+
+        let response = self
+            .client
+            .txn(txn)
+            .await
+            .map_err(|e| AppError::internal(format!("Failed to execute transaction: {}", e)))?;
+
+        debug!("Transaction executed, succeeded: {}", response.succeeded());
+
+        Ok(TxnResponse {
+            succeeded: response.succeeded(),
+        })
+    }
+
+    /// 创建事务构建器
+    pub fn txn(&self) -> TxnBuilder {
+        TxnBuilder::new()
+    }
+}
+
+/// 事务响应
+#[derive(Debug)]
+pub struct TxnResponse {
+    /// 事务是否成功（条件是否满足）
+    pub succeeded: bool,
+}
+
+/// 事务构建器
+#[derive(Debug, Default)]
+pub struct TxnBuilder {
+    conditions: Vec<Compare>,
+    success_ops: Vec<TxnOp>,
+    failure_ops: Vec<TxnOp>,
+}
+
+impl TxnBuilder {
+    /// 创建新的事务构建器
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 添加条件：键存在
+    pub fn when_exists(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.conditions
+            .push(Compare::create_revision(key, CompareOp::Greater, 0));
+        self
+    }
+
+    /// 添加条件：键不存在
+    pub fn when_not_exists(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.conditions
+            .push(Compare::create_revision(key, CompareOp::Equal, 0));
+        self
+    }
+
+    /// 添加条件：键值等于指定值
+    pub fn when_value_equals(mut self, key: impl Into<Vec<u8>>, value: impl Into<Vec<u8>>) -> Self {
+        self.conditions
+            .push(Compare::value(key, CompareOp::Equal, value));
+        self
+    }
+
+    /// 添加条件：版本等于指定值
+    pub fn when_version_equals(mut self, key: impl Into<Vec<u8>>, version: i64) -> Self {
+        self.conditions
+            .push(Compare::version(key, CompareOp::Equal, version));
+        self
+    }
+
+    /// 添加条件：修改版本等于指定值
+    pub fn when_mod_revision_equals(mut self, key: impl Into<Vec<u8>>, revision: i64) -> Self {
+        self.conditions
+            .push(Compare::mod_revision(key, CompareOp::Equal, revision));
+        self
+    }
+
+    /// 条件满足时执行 PUT 操作
+    pub fn then_put(mut self, key: impl Into<Vec<u8>>, value: impl Into<Vec<u8>>) -> Self {
+        self.success_ops.push(TxnOp::put(key, value, None));
+        self
+    }
+
+    /// 条件满足时执行 DELETE 操作
+    pub fn then_delete(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.success_ops.push(TxnOp::delete(key, None));
+        self
+    }
+
+    /// 条件满足时执行 GET 操作
+    pub fn then_get(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.success_ops.push(TxnOp::get(key, None));
+        self
+    }
+
+    /// 条件不满足时执行 PUT 操作
+    pub fn else_put(mut self, key: impl Into<Vec<u8>>, value: impl Into<Vec<u8>>) -> Self {
+        self.failure_ops.push(TxnOp::put(key, value, None));
+        self
+    }
+
+    /// 条件不满足时执行 DELETE 操作
+    pub fn else_delete(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.failure_ops.push(TxnOp::delete(key, None));
+        self
+    }
+
+    /// 条件不满足时执行 GET 操作
+    pub fn else_get(mut self, key: impl Into<Vec<u8>>) -> Self {
+        self.failure_ops.push(TxnOp::get(key, None));
+        self
+    }
+
+    /// 构建事务
+    pub fn build(self) -> Txn {
+        let mut txn = Txn::new();
+
+        if !self.conditions.is_empty() {
+            txn = txn.when(self.conditions);
+        }
+
+        if !self.success_ops.is_empty() {
+            txn = txn.and_then(self.success_ops);
+        }
+
+        if !self.failure_ops.is_empty() {
+            txn = txn.or_else(self.failure_ops);
+        }
+
+        txn
     }
 }

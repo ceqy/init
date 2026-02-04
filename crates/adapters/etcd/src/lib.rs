@@ -6,13 +6,19 @@
 //! - 分布式锁
 //! - 租约管理
 //! - 健康检查
+//! - 事务操作
+//! - 重试机制
 
 mod client;
 mod config;
 mod health;
 mod lock;
+mod retry;
+mod watch;
 
 pub use client::*;
 pub use config::*;
 pub use health::*;
 pub use lock::*;
+pub use retry::*;
+pub use watch::*;
