@@ -25,10 +25,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
     async fn find_by_id(&self, id: &SubscriptionId) -> AppResult<Option<Subscription>> {
         let row = sqlx::query_as::<_, SubscriptionRow>(
             r#"
-            SELECT id, tenant_id, plan_id, billing_cycle,
+            SELECT id, tenant_id, plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, canceled_at,
+                   status, cancel_at_period_end, cancelled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
             WHERE id = $1
@@ -45,13 +45,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
     async fn find_by_tenant_id(&self, tenant_id: &TenantId) -> AppResult<Option<Subscription>> {
         let row = sqlx::query_as::<_, SubscriptionRow>(
             r#"
-            SELECT id, tenant_id, plan_id, billing_cycle,
+            SELECT id, tenant_id, plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, canceled_at,
+                   status, cancel_at_period_end, cancelled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
-            WHERE tenant_id = $1 AND status = 'ACTIVE'
+            WHERE tenant_id = $1 AND status IN ('ACTIVE', 'TRIAL')
             ORDER BY created_at DESC
             LIMIT 1
             "#,
@@ -68,10 +68,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         sqlx::query(
             r#"
             INSERT INTO subscriptions (
-                id, tenant_id, plan_id, billing_cycle,
+                id, tenant_id, plan, billing_cycle,
                 current_period_start, current_period_end,
                 stripe_customer_id, stripe_subscription_id,
-                status, cancel_at_period_end, canceled_at,
+                status, cancel_at_period_end, cancelled_at,
                 created_at, created_by, updated_at, updated_by
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
@@ -103,10 +103,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         sqlx::query(
             r#"
             UPDATE subscriptions
-            SET plan_id = $2, billing_cycle = $3,
+            SET plan = $2, billing_cycle = $3,
                 current_period_start = $4, current_period_end = $5,
                 stripe_customer_id = $6, stripe_subscription_id = $7,
-                status = $8, cancel_at_period_end = $9, canceled_at = $10,
+                status = $8, cancel_at_period_end = $9, cancelled_at = $10,
                 updated_at = $11, updated_by = $12
             WHERE id = $1
             "#,
@@ -154,10 +154,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
     async fn find_expiring_soon(&self, days: i32) -> AppResult<Vec<Subscription>> {
         let rows = sqlx::query_as::<_, SubscriptionRow>(
             r#"
-            SELECT id, tenant_id, plan_id, billing_cycle,
+            SELECT id, tenant_id, plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, canceled_at,
+                   status, cancel_at_period_end, cancelled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
             WHERE status = 'ACTIVE'
@@ -177,10 +177,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
     async fn find_expired(&self) -> AppResult<Vec<Subscription>> {
         let rows = sqlx::query_as::<_, SubscriptionRow>(
             r#"
-            SELECT id, tenant_id, plan_id, billing_cycle,
+            SELECT id, tenant_id, plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, canceled_at,
+                   status, cancel_at_period_end, cancelled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
             WHERE status = 'ACTIVE' AND current_period_end < NOW()
@@ -205,10 +205,10 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
 
         let mut query = String::from(
             r#"
-            SELECT id, tenant_id, plan_id, billing_cycle,
+            SELECT id, tenant_id, plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, canceled_at,
+                   status, cancel_at_period_end, cancelled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
             WHERE 1=1
@@ -222,7 +222,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         }
         if plan_type.is_some() {
             bind_count += 1;
-            query.push_str(&format!(" AND plan_id = ${}", bind_count));
+            query.push_str(&format!(" AND plan = ${}", bind_count));
         }
 
         query.push_str(&format!(
@@ -258,7 +258,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         }
         if plan_type.is_some() {
             bind_count += 1;
-            count_query.push_str(&format!(" AND plan_id = ${}", bind_count));
+            count_query.push_str(&format!(" AND plan = ${}", bind_count));
         }
 
         let mut cq = sqlx::query_as::<_, (i64,)>(&count_query);
@@ -283,7 +283,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
 struct SubscriptionRow {
     id: uuid::Uuid,
     tenant_id: uuid::Uuid,
-    plan_id: String,
+    plan: String,
     billing_cycle: String,
     current_period_start: chrono::DateTime<chrono::Utc>,
     current_period_end: chrono::DateTime<chrono::Utc>,
@@ -291,7 +291,7 @@ struct SubscriptionRow {
     stripe_subscription_id: Option<String>,
     status: String,
     cancel_at_period_end: bool,
-    canceled_at: Option<chrono::DateTime<chrono::Utc>>,
+    cancelled_at: Option<chrono::DateTime<chrono::Utc>>,
     created_at: chrono::DateTime<chrono::Utc>,
     created_by: Option<uuid::Uuid>,
     updated_at: chrono::DateTime<chrono::Utc>,
@@ -302,7 +302,7 @@ impl TryFrom<SubscriptionRow> for Subscription {
     type Error = String;
 
     fn try_from(row: SubscriptionRow) -> Result<Self, Self::Error> {
-        let plan_id = SubscriptionPlan::from_str(&row.plan_id)
+        let plan_id = SubscriptionPlan::from_str(&row.plan)
             .map_err(|e| format!("Invalid plan: {}", e))?;
         let billing_cycle = match row.billing_cycle.as_str() {
             "Monthly" => BillingCycle::Monthly,
@@ -313,7 +313,7 @@ impl TryFrom<SubscriptionRow> for Subscription {
             "ACTIVE" => SubscriptionStatus::Active,
             "PAST_DUE" => SubscriptionStatus::PastDue,
             "CANCELED" | "CANCELLED" => SubscriptionStatus::Canceled,
-            "TRIAL" => SubscriptionStatus::Active,
+            "TRIAL" => SubscriptionStatus::Trial,
             "EXPIRED" => SubscriptionStatus::Expired,
             _ => return Err(format!("Invalid status: {}", row.status)),
         };
@@ -329,7 +329,7 @@ impl TryFrom<SubscriptionRow> for Subscription {
             stripe_subscription_id: row.stripe_subscription_id,
             status,
             cancel_at_period_end: row.cancel_at_period_end,
-            canceled_at: row.canceled_at,
+            canceled_at: row.cancelled_at,
             audit_info: AuditInfo {
                 created_at: row.created_at,
                 created_by: row.created_by.map(common::UserId),
