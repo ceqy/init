@@ -1,0 +1,924 @@
+//! TenantService gRPC 实现
+
+use std::sync::Arc;
+
+use auth_core::{Claims, TokenService};
+use tonic::{Request, Response, Status};
+
+// Proto 生成的类型 - 使用别名避免冲突
+use super::cuba::iam::tenant::{
+    tenant_service_server::TenantService,
+    // 请求类型
+    ActivateTenantRequest, BatchGetTenantStatusRequest, CheckFeatureEnabledRequest,
+    CheckQuotaRequest, CreateSubscriptionRequest, CreateTenantRequest, DeleteTenantRequest,
+    DowngradeSubscriptionRequest, GetConfigRequest, GetFeatureFlagRequest, GetQuotaRequest,
+    GetSubscriptionRequest, GetTenantRequest, GetTenantStatusRequest, ListQuotasRequest,
+    ListTenantsRequest, StartTrialRequest, SuspendTenantRequest, ToggleFeatureRequest,
+    UpdateConfigRequest, UpdateQuotaRequest, UpdateTenantRequest, UpgradeSubscriptionRequest,
+    // 响应类型 - 使用 Proto 前缀
+    ActivateTenantResponse as ProtoActivateTenantResponse,
+    BatchGetTenantStatusResponse as ProtoBatchGetTenantStatusResponse,
+    CheckFeatureEnabledResponse as ProtoCheckFeatureEnabledResponse,
+    CheckQuotaResponse as ProtoCheckQuotaResponse,
+    CreateSubscriptionResponse as ProtoCreateSubscriptionResponse,
+    CreateTenantResponse as ProtoCreateTenantResponse,
+    DeleteTenantResponse as ProtoDeleteTenantResponse,
+    DowngradeSubscriptionResponse as ProtoDowngradeSubscriptionResponse,
+    GetConfigResponse as ProtoGetConfigResponse,
+    GetFeatureFlagResponse as ProtoGetFeatureFlagResponse,
+    GetQuotaResponse as ProtoGetQuotaResponse,
+    GetSubscriptionResponse as ProtoGetSubscriptionResponse,
+    GetTenantResponse as ProtoGetTenantResponse,
+    GetTenantStatusResponse as ProtoGetTenantStatusResponse,
+    ListQuotasResponse as ProtoListQuotasResponse,
+    ListTenantsResponse as ProtoListTenantsResponse,
+    StartTrialResponse as ProtoStartTrialResponse,
+    SuspendTenantResponse as ProtoSuspendTenantResponse,
+    ToggleFeatureResponse as ProtoToggleFeatureResponse,
+    UpdateConfigResponse as ProtoUpdateConfigResponse,
+    UpdateQuotaResponse as ProtoUpdateQuotaResponse,
+    UpdateTenantResponse as ProtoUpdateTenantResponse,
+    UpgradeSubscriptionResponse as ProtoUpgradeSubscriptionResponse,
+    // 实体类型
+    FeatureFlag, Subscription, Tenant, TenantConfig, TenantQuota,
+};
+
+use crate::application::commands::*;
+use crate::application::handlers::*;
+use crate::application::queries::*;
+use crate::domain::entities::TenantId;
+use crate::domain::repositories::*;
+use crate::infrastructure::cache::{
+    CachedFeatureFlag, CachedQuota, CachedTenantStatus, TenantCache,
+};
+use crate::infrastructure::events::EventPublisher;
+
+use super::conversions::{to_audit_info, to_timestamp, to_timestamp_opt};
+
+/// TenantService gRPC 服务实现
+#[derive(Clone)]
+pub struct TenantServiceImpl {
+    // Repositories
+    tenant_repo: Arc<dyn TenantRepository>,
+    subscription_repo: Arc<dyn SubscriptionRepository>,
+    quota_repo: Arc<dyn TenantQuotaRepository>,
+    feature_flag_repo: Arc<dyn FeatureFlagRepository>,
+    config_repo: Arc<dyn TenantConfigRepository>,
+    // Infrastructure
+    token_service: Arc<TokenService>,
+    tenant_cache: Arc<dyn TenantCache>,
+    event_publisher: Arc<dyn EventPublisher>,
+}
+
+impl TenantServiceImpl {
+    pub fn new(
+        tenant_repo: Arc<dyn TenantRepository>,
+        subscription_repo: Arc<dyn SubscriptionRepository>,
+        quota_repo: Arc<dyn TenantQuotaRepository>,
+        feature_flag_repo: Arc<dyn FeatureFlagRepository>,
+        config_repo: Arc<dyn TenantConfigRepository>,
+        token_service: Arc<TokenService>,
+        tenant_cache: Arc<dyn TenantCache>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        Self {
+            tenant_repo,
+            subscription_repo,
+            quota_repo,
+            feature_flag_repo,
+            config_repo,
+            token_service,
+            tenant_cache,
+            event_publisher,
+        }
+    }
+
+    /// 从请求 metadata 中验证 token 并获取 claims
+    fn validate_request_token<T>(&self, request: &Request<T>) -> Result<Claims, Status> {
+        let token = request
+            .metadata()
+            .get("authorization")
+            .and_then(|t| t.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .ok_or_else(|| Status::unauthenticated("Missing or invalid token"))?;
+
+        self.token_service
+            .validate_token(token)
+            .map_err(|_| Status::unauthenticated("Invalid token"))
+    }
+
+    /// 检查 claims 中是否包含所需权限
+    fn require_permission(claims: &Claims, permission: &str) -> Result<(), Status> {
+        if !claims.permissions.iter().any(|p| p == permission) {
+            return Err(Status::permission_denied(format!(
+                "Missing required permission: {}",
+                permission
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[tonic::async_trait]
+impl TenantService for TenantServiceImpl {
+    // ========== 租户 CRUD ==========
+
+    async fn create_tenant(
+        &self,
+        request: Request<CreateTenantRequest>,
+    ) -> Result<Response<ProtoCreateTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:create")?;
+
+        let req = request.into_inner();
+        
+        // 解析 region_id
+        let region_id = uuid::Uuid::parse_str(&req.region_id)
+            .map_err(|e| Status::invalid_argument(format!("Invalid region_id: {}", e)))?;
+        
+        let command = CreateTenantCommand {
+            slug: req.slug,
+            name: req.name,
+            description: None,
+            email: Some(req.email),
+            phone: None,
+            region_id,
+            parent_tenant_id: if req.parent_tenant_id.is_empty() {
+                None
+            } else {
+                Some(req.parent_tenant_id)
+            },
+        };
+
+        let handler = CreateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to create tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoCreateTenantResponse { id: result.id }))
+    }
+
+    async fn get_tenant(
+        &self,
+        request: Request<GetTenantRequest>,
+    ) -> Result<Response<ProtoGetTenantResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = GetTenantQuery { id: req.id };
+
+        let handler = GetTenantHandler::new(self.tenant_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Tenant not found: {}", e))
+        })?;
+
+        // 转换为 proto Tenant
+        let tenant = Tenant {
+            id: dto.id,
+            slug: dto.slug,
+            domain: dto.domain.unwrap_or_default(),
+            name: dto.name,
+            description: dto.description.unwrap_or_default(),
+            email: dto.contact_email.unwrap_or_default(),
+            phone: dto.contact_phone.unwrap_or_default(),
+            parent_tenant_id: dto.parent_tenant_id.unwrap_or_default(),
+            hierarchy_level: dto.hierarchy_level as i32,
+            region_id: dto.region_id,
+            isolation_level: dto.isolation_level,
+            status: dto.status,
+            trial_start_date: to_timestamp_opt(dto.trial_start_date),
+            trial_end_date: to_timestamp_opt(dto.trial_end_date),
+            audit_info: Some(to_audit_info(
+                dto.created_at,
+                dto.created_by,
+                dto.updated_at,
+                dto.updated_by,
+            )),
+        };
+
+        Ok(Response::new(ProtoGetTenantResponse {
+            tenant: Some(tenant),
+        }))
+    }
+
+    async fn update_tenant(
+        &self,
+        request: Request<UpdateTenantRequest>,
+    ) -> Result<Response<ProtoUpdateTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:update")?;
+
+        let req = request.into_inner();
+        
+        let command = UpdateTenantCommand {
+            id: req.id,
+            name: Some(req.name),
+            description: Some(req.description),
+            phone: Some(req.phone),
+        };
+
+        let handler = UpdateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to update tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoUpdateTenantResponse { success: true }))
+    }
+
+    async fn delete_tenant(
+        &self,
+        request: Request<DeleteTenantRequest>,
+    ) -> Result<Response<ProtoDeleteTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:delete")?;
+
+        let req = request.into_inner();
+        
+        let command = DeleteTenantCommand { id: req.id };
+
+        let handler = DeleteTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to delete tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoDeleteTenantResponse { success: true }))
+    }
+
+    async fn list_tenants(
+        &self,
+        request: Request<ListTenantsRequest>,
+    ) -> Result<Response<ProtoListTenantsResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = ListTenantsQuery {
+            status: if req.status.is_empty() {
+                None
+            } else {
+                Some(req.status)
+            },
+            page: req.page,
+            page_size: req.page_size,
+        };
+
+        let handler = ListTenantsHandler::new(self.tenant_repo.clone());
+        let result = handler.handle(query).await.map_err(|e| {
+            Status::internal(format!("Failed to list tenants: {}", e))
+        })?;
+
+        // 转换为 proto Tenant 列表
+        let items = result
+            .items
+            .into_iter()
+            .map(|dto| Tenant {
+                id: dto.id,
+                slug: dto.slug,
+                domain: dto.domain.unwrap_or_default(),
+                name: dto.name,
+                description: dto.description.unwrap_or_default(),
+                email: dto.contact_email.unwrap_or_default(),
+                phone: dto.contact_phone.unwrap_or_default(),
+                parent_tenant_id: dto.parent_tenant_id.unwrap_or_default(),
+                hierarchy_level: dto.hierarchy_level as i32,
+                region_id: dto.region_id,
+                isolation_level: dto.isolation_level,
+                status: dto.status,
+                trial_start_date: to_timestamp_opt(dto.trial_start_date),
+                trial_end_date: to_timestamp_opt(dto.trial_end_date),
+                audit_info: Some(to_audit_info(
+                    dto.created_at,
+                    dto.created_by,
+                    dto.updated_at,
+                    dto.updated_by,
+                )),
+            })
+            .collect();
+
+        Ok(Response::new(ProtoListTenantsResponse {
+            items,
+            total_count: result.total_count,
+        }))
+    }
+
+    // ========== 租户生命周期 ==========
+
+    async fn activate_tenant(
+        &self,
+        request: Request<ActivateTenantRequest>,
+    ) -> Result<Response<ProtoActivateTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:activate")?;
+
+        let req = request.into_inner();
+        
+        let command = ActivateTenantCommand { id: req.id };
+
+        let handler = ActivateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to activate tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoActivateTenantResponse { success: true }))
+    }
+
+    async fn suspend_tenant(
+        &self,
+        request: Request<SuspendTenantRequest>,
+    ) -> Result<Response<ProtoSuspendTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:suspend")?;
+
+        let req = request.into_inner();
+        
+        let command = SuspendTenantCommand {
+            id: req.id,
+            reason: Some(req.reason),
+        };
+
+        let handler = SuspendTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to suspend tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoSuspendTenantResponse { success: true }))
+    }
+
+    async fn start_trial(
+        &self,
+        request: Request<StartTrialRequest>,
+    ) -> Result<Response<ProtoStartTrialResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:activate")?;
+
+        let req = request.into_inner();
+        
+        let command = StartTrialCommand {
+            id: req.id,
+            trial_days: req.trial_days as u32,
+        };
+
+        let handler = StartTrialHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to start trial: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoStartTrialResponse {
+            success: true,
+            trial_end_date: Some(to_timestamp(result.trial_end_date)),
+        }))
+    }
+
+    // ========== 订阅管理 ==========
+
+    async fn create_subscription(
+        &self,
+        request: Request<CreateSubscriptionRequest>,
+    ) -> Result<Response<ProtoCreateSubscriptionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "subscription:create")?;
+
+        let req = request.into_inner();
+        
+        let command = CreateSubscriptionCommand {
+            tenant_id: req.tenant_id,
+            plan_type: req.plan_id,
+            billing_cycle: Some(req.billing_cycle),
+        };
+
+        let handler = CreateSubscriptionHandler::new(
+            self.subscription_repo.clone(),
+            self.tenant_repo.clone(),
+        );
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to create subscription: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoCreateSubscriptionResponse { id: result.id }))
+    }
+
+    async fn get_subscription(
+        &self,
+        request: Request<GetSubscriptionRequest>,
+    ) -> Result<Response<ProtoGetSubscriptionResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = GetSubscriptionQuery {
+            tenant_id: req.tenant_id,
+        };
+
+        let handler = GetSubscriptionHandler::new(self.subscription_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Subscription not found: {}", e))
+        })?;
+
+        let subscription = Subscription {
+            id: dto.id,
+            tenant_id: dto.tenant_id,
+            plan_id: dto.plan_id,
+            billing_cycle: dto.billing_cycle,
+            current_period_start: Some(to_timestamp(dto.current_period_start)),
+            current_period_end: Some(to_timestamp(dto.current_period_end)),
+            stripe_customer_id: dto.stripe_customer_id.unwrap_or_default(),
+            status: dto.status,
+            audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+        };
+
+        Ok(Response::new(ProtoGetSubscriptionResponse {
+            subscription: Some(subscription),
+        }))
+    }
+
+    async fn upgrade_subscription(
+        &self,
+        request: Request<UpgradeSubscriptionRequest>,
+    ) -> Result<Response<ProtoUpgradeSubscriptionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "subscription:update")?;
+
+        let req = request.into_inner();
+        
+        let command = UpgradeSubscriptionCommand {
+            tenant_id: req.tenant_id,
+            new_plan_type: req.new_plan_id,
+        };
+
+        let handler = UpgradeSubscriptionHandler::new(self.subscription_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to upgrade subscription: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoUpgradeSubscriptionResponse { success: true }))
+    }
+
+    async fn downgrade_subscription(
+        &self,
+        request: Request<DowngradeSubscriptionRequest>,
+    ) -> Result<Response<ProtoDowngradeSubscriptionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "subscription:update")?;
+
+        let req = request.into_inner();
+        
+        let command = DowngradeSubscriptionCommand {
+            tenant_id: req.tenant_id,
+            new_plan_id: req.new_plan_id,
+        };
+
+        let handler = DowngradeSubscriptionHandler::new(self.subscription_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to downgrade subscription: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoDowngradeSubscriptionResponse { success: true }))
+    }
+
+    // ========== 配额管理 ==========
+
+    async fn check_quota(
+        &self,
+        request: Request<CheckQuotaRequest>,
+    ) -> Result<Response<ProtoCheckQuotaResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        let tenant_id = &req.tenant_id;
+        let quota_key = &req.quota_key;
+
+        // 1. 先尝试从缓存获取配额信息
+        if let Ok(Some(cached)) = self.tenant_cache.get_quota(tenant_id, quota_key).await {
+            tracing::debug!(tenant_id = %tenant_id, quota_key = %quota_key, "Quota cache hit");
+            let remaining = cached.limit_value - cached.current_usage;
+            let allowed = req.amount <= remaining;
+            return Ok(Response::new(ProtoCheckQuotaResponse {
+                allowed,
+                limit: cached.limit_value,
+                current_usage: cached.current_usage,
+                available: remaining,
+            }));
+        }
+
+        // 2. 缓存未命中，从数据库查询
+        tracing::debug!(tenant_id = %tenant_id, quota_key = %quota_key, "Quota cache miss");
+        let command = CheckQuotaCommand {
+            tenant_id: tenant_id.clone(),
+            resource_type: quota_key.clone(),
+            requested_amount: req.amount,
+        };
+
+        let handler = CheckQuotaHandler::new(self.quota_repo.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to check quota: {}", e))
+        })?;
+
+        // 3. 写入缓存
+        let cached_quota = CachedQuota {
+            limit_value: result.quota_limit,
+            current_usage: result.current_usage,
+        };
+        if let Err(e) = self.tenant_cache.cache_quota(tenant_id, quota_key, &cached_quota).await {
+            tracing::warn!(tenant_id = %tenant_id, quota_key = %quota_key, error = %e, "Failed to cache quota");
+        }
+
+        Ok(Response::new(ProtoCheckQuotaResponse {
+            allowed: result.allowed,
+            limit: result.quota_limit,
+            current_usage: result.current_usage,
+            available: result.remaining,
+        }))
+    }
+
+    async fn update_quota(
+        &self,
+        request: Request<UpdateQuotaRequest>,
+    ) -> Result<Response<ProtoUpdateQuotaResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "quota:update")?;
+
+        let req = request.into_inner();
+        let tenant_id = req.tenant_id.clone();
+        let quota_key = req.quota_key.clone();
+
+        let command = UpdateQuotaCommand {
+            tenant_id: req.tenant_id,
+            resource_type: req.quota_key,
+            amount: req.amount,
+        };
+
+        let handler = UpdateQuotaHandler::new(self.quota_repo.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to update quota: {}", e))
+        })?;
+
+        // 使缓存失效
+        if let Err(e) = self.tenant_cache.invalidate_quota(&tenant_id, &quota_key).await {
+            tracing::warn!(tenant_id = %tenant_id, quota_key = %quota_key, error = %e, "Failed to invalidate quota cache");
+        }
+
+        Ok(Response::new(ProtoUpdateQuotaResponse {
+            success: true,
+            new_usage: result.new_usage,
+        }))
+    }
+
+    async fn get_quota(
+        &self,
+        request: Request<GetQuotaRequest>,
+    ) -> Result<Response<ProtoGetQuotaResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = GetQuotaQuery {
+            tenant_id: req.tenant_id,
+            resource_type: req.quota_key,
+        };
+
+        let handler = GetQuotaHandler::new(self.quota_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Quota not found: {}", e))
+        })?;
+
+        let quota = TenantQuota {
+            id: dto.id,
+            tenant_id: dto.tenant_id,
+            quota_key: dto.quota_key,
+            limit_value: dto.limit_value,
+            current_usage: dto.current_usage,
+            reset_period: dto.reset_period.unwrap_or_default(),
+            last_reset_at: to_timestamp_opt(dto.last_reset_at),
+            audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+        };
+
+        Ok(Response::new(ProtoGetQuotaResponse {
+            quota: Some(quota),
+        }))
+    }
+
+    async fn list_quotas(
+        &self,
+        request: Request<ListQuotasRequest>,
+    ) -> Result<Response<ProtoListQuotasResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = ListQuotasQuery {
+            tenant_id: req.tenant_id,
+        };
+
+        let handler = ListQuotasHandler::new(self.quota_repo.clone());
+        let result = handler.handle(query).await.map_err(|e| {
+            Status::internal(format!("Failed to list quotas: {}", e))
+        })?;
+
+        let items = result
+            .items
+            .into_iter()
+            .map(|dto| TenantQuota {
+                id: dto.id,
+                tenant_id: dto.tenant_id,
+                quota_key: dto.quota_key,
+                limit_value: dto.limit_value,
+                current_usage: dto.current_usage,
+                reset_period: dto.reset_period.unwrap_or_default(),
+                last_reset_at: to_timestamp_opt(dto.last_reset_at),
+                audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+            })
+            .collect();
+
+        Ok(Response::new(ProtoListQuotasResponse { items }))
+    }
+
+    // ========== 特性开关 ==========
+
+    async fn check_feature_enabled(
+        &self,
+        request: Request<CheckFeatureEnabledRequest>,
+    ) -> Result<Response<ProtoCheckFeatureEnabledResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        let tenant_id = &req.tenant_id;
+        let feature_key = &req.feature_key;
+
+        // 1. 先尝试从缓存获取
+        if let Ok(Some(cached)) = self.tenant_cache.get_feature_flag(tenant_id, feature_key).await {
+            tracing::debug!(tenant_id = %tenant_id, feature_key = %feature_key, "Feature flag cache hit");
+            return Ok(Response::new(ProtoCheckFeatureEnabledResponse {
+                enabled: cached.enabled,
+                config: cached.config.unwrap_or_default(),
+            }));
+        }
+
+        // 2. 缓存未命中，从数据库查询
+        tracing::debug!(tenant_id = %tenant_id, feature_key = %feature_key, "Feature flag cache miss");
+        let command = CheckFeatureEnabledCommand {
+            tenant_id: tenant_id.clone(),
+            feature_key: feature_key.clone(),
+        };
+
+        let handler = CheckFeatureEnabledHandler::new(self.feature_flag_repo.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to check feature: {}", e))
+        })?;
+
+        // 3. 写入缓存
+        let cached_flag = CachedFeatureFlag {
+            enabled: result.enabled,
+            config: result.config.clone(),
+        };
+        if let Err(e) = self.tenant_cache.cache_feature_flag(tenant_id, feature_key, &cached_flag).await {
+            tracing::warn!(tenant_id = %tenant_id, feature_key = %feature_key, error = %e, "Failed to cache feature flag");
+        }
+
+        Ok(Response::new(ProtoCheckFeatureEnabledResponse {
+            enabled: result.enabled,
+            config: result.config.unwrap_or_default(),
+        }))
+    }
+
+    async fn get_feature_flag(
+        &self,
+        request: Request<GetFeatureFlagRequest>,
+    ) -> Result<Response<ProtoGetFeatureFlagResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = GetFeatureFlagQuery {
+            tenant_id: req.tenant_id,
+            feature_key: req.feature_key,
+        };
+
+        let handler = GetFeatureFlagHandler::new(self.feature_flag_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Feature flag not found: {}", e))
+        })?;
+
+        let feature_flag = FeatureFlag {
+            id: dto.id,
+            tenant_id: dto.tenant_id,
+            feature_key: dto.feature_key,
+            enabled: dto.enabled,
+            config: dto.config.unwrap_or_default(),
+            audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+        };
+
+        Ok(Response::new(ProtoGetFeatureFlagResponse {
+            feature_flag: Some(feature_flag),
+        }))
+    }
+
+    async fn toggle_feature(
+        &self,
+        request: Request<ToggleFeatureRequest>,
+    ) -> Result<Response<ProtoToggleFeatureResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "feature:toggle")?;
+
+        let req = request.into_inner();
+        let tenant_id = req.tenant_id.clone();
+        let feature_key = req.feature_key.clone();
+
+        let command = ToggleFeatureCommand {
+            tenant_id: req.tenant_id,
+            feature_key: req.feature_key,
+            enabled: req.enabled,
+        };
+
+        let handler = ToggleFeatureHandler::new(self.feature_flag_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to toggle feature: {}", e))
+        })?;
+
+        // 使缓存失效
+        if let Err(e) = self.tenant_cache.invalidate_feature_flag(&tenant_id, &feature_key).await {
+            tracing::warn!(tenant_id = %tenant_id, feature_key = %feature_key, error = %e, "Failed to invalidate feature flag cache");
+        }
+
+        Ok(Response::new(ProtoToggleFeatureResponse { success: true }))
+    }
+
+    // ========== 租户配置 ==========
+
+    async fn get_config(
+        &self,
+        request: Request<GetConfigRequest>,
+    ) -> Result<Response<ProtoGetConfigResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        
+        let query = GetConfigQuery {
+            tenant_id: req.tenant_id,
+            config_type: req.config_type,
+        };
+
+        let handler = GetConfigHandler::new(self.config_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Config not found: {}", e))
+        })?;
+
+        let config = TenantConfig {
+            id: dto.id,
+            tenant_id: dto.tenant_id,
+            config_type: dto.config_type,
+            config_data: dto.config_data,
+            audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+        };
+
+        Ok(Response::new(ProtoGetConfigResponse {
+            config: Some(config),
+        }))
+    }
+
+    async fn update_config(
+        &self,
+        request: Request<UpdateConfigRequest>,
+    ) -> Result<Response<ProtoUpdateConfigResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "config:update")?;
+
+        let req = request.into_inner();
+        
+        let command = UpdateConfigCommand {
+            tenant_id: req.tenant_id,
+            config_type: req.config_type,
+            config_value: serde_json::from_str(&req.config_data).map_err(|e| {
+                Status::invalid_argument(format!("Invalid config data: {}", e))
+            })?,
+        };
+
+        let handler = UpdateConfigHandler::new(self.config_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to update config: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoUpdateConfigResponse { success: true }))
+    }
+
+    // ========== 跨服务集成 ==========
+
+    async fn get_tenant_status(
+        &self,
+        request: Request<GetTenantStatusRequest>,
+    ) -> Result<Response<ProtoGetTenantStatusResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+        let tenant_id = &req.tenant_id;
+
+        // 1. 先尝试从缓存获取
+        if let Ok(Some(cached)) = self.tenant_cache.get_tenant_status(tenant_id).await {
+            tracing::debug!(tenant_id = %tenant_id, "Tenant status cache hit");
+            return Ok(Response::new(ProtoGetTenantStatusResponse {
+                status: cached.status,
+                region_id: cached.region_id,
+                isolation_level: cached.isolation_level,
+                can_access: cached.can_access,
+            }));
+        }
+
+        // 2. 缓存未命中，从数据库查询
+        tracing::debug!(tenant_id = %tenant_id, "Tenant status cache miss");
+        let query = GetTenantQuery { id: tenant_id.clone() };
+
+        let handler = GetTenantHandler::new(self.tenant_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Tenant not found: {}", e))
+        })?;
+
+        // 判断是否可访问 (与领域模型 Tenant::can_access() 保持一致)
+        let can_access = matches!(dto.status.as_str(), "ACTIVE" | "TRIAL" | "PAYMENT_OVERDUE");
+
+        // 3. 写入缓存
+        let cached_status = CachedTenantStatus {
+            status: dto.status.clone(),
+            region_id: dto.region_id.clone(),
+            isolation_level: dto.isolation_level.clone(),
+            can_access,
+        };
+        if let Err(e) = self.tenant_cache.cache_tenant_status(tenant_id, &cached_status).await {
+            tracing::warn!(tenant_id = %tenant_id, error = %e, "Failed to cache tenant status");
+        }
+
+        Ok(Response::new(ProtoGetTenantStatusResponse {
+            status: dto.status,
+            region_id: dto.region_id,
+            isolation_level: dto.isolation_level,
+            can_access,
+        }))
+    }
+
+    async fn batch_get_tenant_status(
+        &self,
+        request: Request<BatchGetTenantStatusRequest>,
+    ) -> Result<Response<ProtoBatchGetTenantStatusResponse>, Status> {
+        self.validate_request_token(&request)?;
+
+        let req = request.into_inner();
+
+        let mut statuses = std::collections::HashMap::new();
+        let mut cache_miss_ids = Vec::new();
+
+        // 1. 批量查缓存，分离 cache hit 和 cache miss
+        for tenant_id in &req.tenant_ids {
+            if let Ok(Some(cached)) = self.tenant_cache.get_tenant_status(tenant_id).await {
+                statuses.insert(
+                    tenant_id.clone(),
+                    ProtoGetTenantStatusResponse {
+                        status: cached.status,
+                        region_id: cached.region_id,
+                        isolation_level: cached.isolation_level,
+                        can_access: cached.can_access,
+                    },
+                );
+            } else {
+                cache_miss_ids.push(tenant_id.clone());
+            }
+        }
+
+        // 2. 对 cache miss 的 ID 调用 find_by_ids 一次性查询
+        if !cache_miss_ids.is_empty() {
+            let tenant_ids: Vec<TenantId> = cache_miss_ids
+                .iter()
+                .filter_map(|id| id.parse::<TenantId>().ok())
+                .collect();
+
+            if let Ok(tenants) = self.tenant_repo.find_by_ids(&tenant_ids).await {
+                for tenant in tenants {
+                    let tid = tenant.id.to_string();
+                    let status_str = tenant.status.to_string();
+                    let region_id = tenant.region_id.to_string();
+                    let isolation_level = tenant.isolation_level.to_string();
+                    let can_access = tenant.can_access();
+
+                    // 3. 写入缓存
+                    let cached_status = CachedTenantStatus {
+                        status: status_str.clone(),
+                        region_id: region_id.clone(),
+                        isolation_level: isolation_level.clone(),
+                        can_access,
+                    };
+                    let _ = self.tenant_cache.cache_tenant_status(&tid, &cached_status).await;
+
+                    statuses.insert(
+                        tid,
+                        ProtoGetTenantStatusResponse {
+                            status: status_str,
+                            region_id,
+                            isolation_level,
+                            can_access,
+                        },
+                    );
+                }
+            }
+        }
+
+        Ok(Response::new(ProtoBatchGetTenantStatusResponse { statuses }))
+    }
+}
