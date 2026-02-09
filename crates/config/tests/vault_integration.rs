@@ -2,6 +2,7 @@ use config::AppConfig;
 use secrecy::ExposeSecret;
 
 #[tokio::test]
+#[ignore = "requires Vault server"]
 async fn test_vault_config_loading() {
     println!("🔍 测试开始：正在准备环境...");
     // 1. 加载 .env 环境变量
