@@ -36,6 +36,7 @@ impl GrpcClients {
     /// 创建新的 gRPC 客户端集合
     ///
     /// 使用 connect_lazy 延迟连接，避免后端未启动时 Gateway 崩溃
+    #[allow(dead_code)]
     pub fn new(iam_endpoint: String) -> Result<Self, Box<dyn std::error::Error>> {
         let channel = Channel::from_shared(iam_endpoint)?
             .connect_timeout(Duration::from_secs(10))

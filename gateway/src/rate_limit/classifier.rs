@@ -52,6 +52,7 @@ impl EndpointClassifier {
     }
 
     /// 仅根据路径分类（默认 Method 视为 GET）
+    #[allow(dead_code)]
     pub fn classify_by_path(&self, uri: &Uri) -> EndpointType {
         self.classify(uri, &Method::GET)
     }

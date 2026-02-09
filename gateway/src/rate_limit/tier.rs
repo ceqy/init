@@ -29,6 +29,7 @@ impl UserTier {
     }
 
     /// 从权限列表检测用户等级
+    #[allow(dead_code)]
     pub fn from_permissions(permissions: &[String]) -> Self {
         if permissions.iter().any(|p| p == "rate_limit:vip") {
             return Self::Vip;

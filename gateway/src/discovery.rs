@@ -3,8 +3,7 @@
 //! 提供从 etcd 动态发现后端服务的功能
 
 use adapter_etcd::{
-    DiscoveryConfig, EtcdClient, EtcdConfig, LoadBalanceStrategy, ServiceDiscovery,
-    ServiceDiscoveryBuilder,
+    EtcdClient, EtcdConfig, LoadBalanceStrategy, ServiceDiscovery, ServiceDiscoveryBuilder,
 };
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -81,6 +80,7 @@ impl ServiceDiscoveryManager {
     }
 
     /// 获取服务的所有端点
+    #[allow(dead_code)]
     pub async fn get_all_endpoints(&self, service_name: &str) -> Vec<String> {
         if let Some(discovery) = &self.discovery {
             let discovery = discovery.read().await;
@@ -102,6 +102,7 @@ impl ServiceDiscoveryManager {
     }
 
     /// 刷新服务
+    #[allow(dead_code)]
     pub async fn refresh(&self, service_name: &str) {
         if let Some(discovery) = &self.discovery {
             let discovery = discovery.read().await;
@@ -122,5 +123,6 @@ impl Default for ServiceDiscoveryManager {
 pub mod services {
     pub const IAM_ACCESS: &str = "iam-access";
     pub const IAM_TENANT: &str = "iam-tenant";
+    #[allow(dead_code)]
     pub const IAM_IDENTITY: &str = "iam-identity";
 }

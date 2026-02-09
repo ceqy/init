@@ -36,6 +36,7 @@ struct AppState {
     token_service: TokenService,
     notify_tx: Arc<broadcast::Sender<String>>,
     rate_limit_middleware: Arc<rate_limit::RateLimitMiddleware>,
+    #[allow(dead_code)]
     service_discovery: discovery::ServiceDiscoveryManager,
 }
 

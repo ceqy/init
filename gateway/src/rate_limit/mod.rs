@@ -13,4 +13,5 @@ pub use classifier::EndpointClassifier;
 pub use config::ConfigManager;
 pub use limiter::RateLimiter;
 pub use middleware::{RateLimitMiddleware, rate_limit_middleware};
+#[allow(unused_imports)]
 pub use types::{RateLimitResult, RateLimitRule, UserTier};
