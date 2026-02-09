@@ -37,6 +37,7 @@ pub struct UserServiceImpl {
     user_repo: Arc<dyn UserRepository>,
     token_service: Arc<TokenService>,
     event_publisher: Arc<dyn EventPublisher>,
+    #[allow(dead_code)]
     storage_service: Option<Arc<dyn StorageService>>, // 可选注入
     send_email_verification_handler: Arc<SendEmailVerificationHandler>,
     verify_email_handler: Arc<VerifyEmailHandler>,

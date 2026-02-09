@@ -9,7 +9,6 @@ use uuid::Uuid;
 use crate::domain::repositories::user::UserRepository;
 use crate::domain::user::{User, UserStatus};
 use crate::domain::value_objects::{Email, HashedPassword, Username};
-use domain_core::AggregateRoot;
 
 pub struct PostgresUserRepository {
     pool: PgPool,

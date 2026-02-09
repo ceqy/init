@@ -12,8 +12,11 @@ use crate::domain::repositories::auth::PasswordResetRepository;
 use crate::domain::repositories::user::{EmailVerificationRepository, PhoneVerificationRepository};
 
 pub struct CleanupTask {
+    #[allow(dead_code)]
     email_repo: Arc<dyn EmailVerificationRepository>,
+    #[allow(dead_code)]
     phone_repo: Arc<dyn PhoneVerificationRepository>,
+    #[allow(dead_code)]
     password_reset_repo: Arc<dyn PasswordResetRepository>,
     interval: Duration,
 }
