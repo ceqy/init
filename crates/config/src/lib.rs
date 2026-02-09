@@ -91,11 +91,23 @@ pub struct KafkaConfig {
 /// Etcd 配置
 #[derive(Debug, Clone, Deserialize)]
 pub struct EtcdConfig {
-    pub url: Secret<String>,
+    pub url: Option<Secret<String>>,
     pub host: String,
     pub port: u16,
     pub username: Option<String>,
     pub password: Option<Secret<String>>,
+}
+
+impl EtcdConfig {
+    /// 获取连接 URL，优先使用显式 url，否则从 host:port 构建
+    pub fn connection_url(&self) -> String {
+        if let Some(ref url) = self.url {
+            use secrecy::ExposeSecret;
+            url.expose_secret().clone()
+        } else {
+            format!("http://{}:{}", self.host, self.port)
+        }
+    }
 }
 
 /// ClickHouse 配置
@@ -472,10 +484,11 @@ impl AppConfig {
         let app_env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
 
         // 配置文件加载顺序：default.toml -> {env}.toml -> 环境变量
+        // 环境变量优先级: APP_ 前缀 > 无前缀（向后兼容）
         let figment = Figment::new()
             .merge(Toml::file(format!("{}/default.toml", config_dir)))
             .merge(Toml::file(format!("{}/{}.toml", config_dir, app_env)))
-            .merge(Env::prefixed("").split("_"));
+            .merge(Env::prefixed("APP_").split("_"));
 
         let config: Self = figment.extract().map_err(Box::new)?;
         eprintln!(
@@ -611,7 +624,7 @@ impl AppConfig {
         // 4. 合并配置源：Vault secrets + 环境变量覆盖
         let figment = Figment::new()
             .merge(Serialized::globals(vault_secrets))
-            .merge(Env::prefixed("").split("_"));
+            .merge(Env::prefixed("APP_").split("_"));
 
         let config: Self = figment.extract().map_err(Box::new)?;
 

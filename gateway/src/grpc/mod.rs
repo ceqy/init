@@ -35,25 +35,18 @@ pub struct GrpcClients {
 impl GrpcClients {
     /// 创建新的 gRPC 客户端集合
     ///
-    /// 配置了适当的超时和连接设置以支持高并发请求
-    pub async fn new(iam_endpoint: String) -> Result<Self, Box<dyn std::error::Error>> {
+    /// 使用 connect_lazy 延迟连接，避免后端未启动时 Gateway 崩溃
+    pub fn new(iam_endpoint: String) -> Result<Self, Box<dyn std::error::Error>> {
         let channel = Channel::from_shared(iam_endpoint)?
-            // 连接超时
             .connect_timeout(Duration::from_secs(10))
-            // 请求超时
             .timeout(Duration::from_secs(30))
-            // 保持连接活跃
             .keep_alive_timeout(Duration::from_secs(20))
             .keep_alive_while_idle(true)
-            // HTTP/2 并发流限制
             .http2_adaptive_window(true)
-            // 初始连接窗口大小
-            .initial_connection_window_size(1024 * 1024) // 1MB
-            .initial_stream_window_size(1024 * 1024) // 1MB
-            // 并发请求限制
+            .initial_connection_window_size(1024 * 1024)
+            .initial_stream_window_size(1024 * 1024)
             .concurrency_limit(1000)
-            .connect()
-            .await?;
+            .connect_lazy();
 
         Ok(Self {
             auth: AuthServiceClient::new(channel.clone()),
@@ -65,8 +58,8 @@ impl GrpcClients {
 
     /// 创建新的 gRPC 客户端集合（支持多个端点）
     ///
-    /// 用于连接不同的微服务
-    pub async fn new_multi(
+    /// 使用 connect_lazy 延迟连接，避免后端未启动时 Gateway 崩溃
+    pub fn new_multi(
         iam_endpoint: String,
         tenant_endpoint: String,
     ) -> Result<Self, Box<dyn std::error::Error>> {
@@ -80,8 +73,7 @@ impl GrpcClients {
             .initial_connection_window_size(1024 * 1024)
             .initial_stream_window_size(1024 * 1024)
             .concurrency_limit(1000)
-            .connect()
-            .await?;
+            .connect_lazy();
 
         // Tenant 服务连接
         let tenant_channel = Channel::from_shared(tenant_endpoint)?
@@ -93,8 +85,7 @@ impl GrpcClients {
             .initial_connection_window_size(1024 * 1024)
             .initial_stream_window_size(1024 * 1024)
             .concurrency_limit(1000)
-            .connect()
-            .await?;
+            .connect_lazy();
 
         Ok(Self {
             auth: AuthServiceClient::new(iam_channel.clone()),

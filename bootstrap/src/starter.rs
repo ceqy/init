@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use config::AppConfig;
 use errors::AppResult;
@@ -120,7 +121,7 @@ where
         }
     });
 
-    // 9. 服务注册到 etcd
+    // 9. 服务注册到 etcd（初始状态为 Starting）
     let mut registry_manager = ServiceRegistryManager::new();
     if let Err(e) = registry_manager.register(&config).await {
         warn!("Failed to register service: {}", e);
@@ -135,6 +136,19 @@ where
 
     info!(%addr, "gRPC server starting");
 
+    // 服务器绑定后标记为 Healthy
+    {
+        let registry_for_status = registry_manager.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if let Err(e) = registry_for_status.update_status(
+                adapter_etcd::ServiceStatus::Healthy,
+            ).await {
+                warn!("Failed to update service status to Healthy: {}", e);
+            }
+        });
+    }
+
     // 12. 启动服务器
     Server::builder()
         .add_service(service)
@@ -142,6 +156,9 @@ where
         .await?;
 
     // 13. 清理：注销服务
+    if let Err(e) = registry_manager.update_status(adapter_etcd::ServiceStatus::Stopping).await {
+        warn!("Failed to update service status to Stopping: {}", e);
+    }
     if let Err(e) = registry_manager.deregister().await {
         warn!("Failed to deregister service: {}", e);
     }
@@ -199,7 +216,7 @@ where
         }
     });
 
-    // 9. 服务注册到 etcd
+    // 9. 服务注册到 etcd（初始状态为 Starting）
     let mut registry_manager = ServiceRegistryManager::new();
     if let Err(e) = registry_manager.register(&config).await {
         warn!("Failed to register service: {}", e);
@@ -210,12 +227,28 @@ where
 
     info!(%addr, "gRPC server starting");
 
+    // 服务器绑定后标记为 Healthy
+    {
+        let registry_for_status = registry_manager.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if let Err(e) = registry_for_status.update_status(
+                adapter_etcd::ServiceStatus::Healthy,
+            ).await {
+                warn!("Failed to update service status to Healthy: {}", e);
+            }
+        });
+    }
+
     // 11. 让用户构建并启动服务器（独立实例）
     let infra_for_service = Infrastructure::from_config(config.clone()).await?;
     let server = Server::builder();
     server_builder(infra_for_service, server).await?;
 
     // 12. 清理：注销服务
+    if let Err(e) = registry_manager.update_status(adapter_etcd::ServiceStatus::Stopping).await {
+        warn!("Failed to update service status to Stopping: {}", e);
+    }
     if let Err(e) = registry_manager.deregister().await {
         warn!("Failed to deregister service: {}", e);
     }
@@ -274,7 +307,7 @@ where
         }
     });
 
-    // 8. 服务注册到 etcd
+    // 8. 服务注册到 etcd（初始状态为 Starting）
     let mut registry_manager = ServiceRegistryManager::new();
     if let Err(e) = registry_manager.register(&config).await {
         warn!("Failed to register service: {}", e);
@@ -290,10 +323,26 @@ where
 
     info!(%addr, "gRPC server starting");
 
-    // 11. 启动服务器
+    // 11. 服务器绑定后标记为 Healthy
+    {
+        let registry_for_status = registry_manager.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if let Err(e) = registry_for_status.update_status(
+                adapter_etcd::ServiceStatus::Healthy,
+            ).await {
+                warn!("Failed to update service status to Healthy: {}", e);
+            }
+        });
+    }
+
+    // 12. 启动服务器
     router.serve_with_shutdown(addr, shutdown_signal()).await?;
 
-    // 12. 清理：注销服务
+    // 13. 清理：注销服务
+    if let Err(e) = registry_manager.update_status(adapter_etcd::ServiceStatus::Stopping).await {
+        warn!("Failed to update service status to Stopping: {}", e);
+    }
     if let Err(e) = registry_manager.deregister().await {
         warn!("Failed to deregister service: {}", e);
     }

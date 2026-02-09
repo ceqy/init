@@ -149,8 +149,7 @@ impl ServiceRegistry {
             "Created lease for service registration"
         );
 
-        // 2. 更新实例状态
-        instance.status = ServiceStatus::Healthy;
+        // 2. 更新注册时间
         instance.registered_at = chrono::Utc::now();
 
         // 3. 构建键
@@ -205,10 +204,19 @@ impl ServiceRegistry {
         let client = self.client.clone();
         let interval = Duration::from_secs(self.config.heartbeat_interval);
         let instance = self.instance.clone();
+        let lease_id_holder = self.lease_id.clone();
+        let config = self.config.clone();
 
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             ticker.tick().await; // 跳过第一次立即触发
+
+            // 在循环外创建 keep-alive 流，循环内复用
+            let mut keeper_and_stream: Option<(
+                etcd_client::LeaseKeeper,
+                etcd_client::LeaseKeepAliveStream,
+            )> = None;
+            let mut current_lease_id = lease_id;
 
             loop {
                 tokio::select! {
@@ -217,39 +225,61 @@ impl ServiceRegistry {
                         break;
                     }
                     _ = ticker.tick() => {
-                        let mut client = client.write().await;
-                        match client.inner().lease_keep_alive(lease_id).await {
-                            Ok((mut keeper, mut stream)) => {
-                                // 发送一次 keep alive
-                                if let Err(e) = keeper.keep_alive().await {
-                                    warn!("Failed to send keep alive: {}", e);
+                        // 如果没有 keeper/stream，创建一个
+                        if keeper_and_stream.is_none() {
+                            let mut c = client.write().await;
+                            match c.inner().lease_keep_alive(current_lease_id).await {
+                                Ok(ks) => {
+                                    keeper_and_stream = Some(ks);
+                                }
+                                Err(e) => {
+                                    error!("Failed to create keep alive stream: {}", e);
+                                    // 尝试重新注册
+                                    if let Err(re) = Self::re_register(
+                                        &mut c, &config, &instance, &lease_id_holder,
+                                        &mut current_lease_id, &mut keeper_and_stream,
+                                    ).await {
+                                        error!("Re-registration failed: {}", re);
+                                    }
                                     continue;
                                 }
-                                // 等待响应
-                                match stream.message().await {
-                                    Ok(Some(resp)) => {
+                            }
+                        }
+
+                        // 复用已有的 keeper 发送心跳
+                        if let Some((ref mut keeper, ref mut stream)) = keeper_and_stream {
+                            if let Err(e) = keeper.keep_alive().await {
+                                warn!("Failed to send keep alive: {}", e);
+                                keeper_and_stream = None; // 流已断，下次重建
+                                continue;
+                            }
+                            match stream.message().await {
+                                Ok(Some(resp)) => {
+                                    if resp.ttl() == 0 {
+                                        warn!("Lease expired (TTL=0), attempting re-registration");
+                                        keeper_and_stream = None;
+                                        let mut c = client.write().await;
+                                        if let Err(re) = Self::re_register(
+                                            &mut c, &config, &instance, &lease_id_holder,
+                                            &mut current_lease_id, &mut keeper_and_stream,
+                                        ).await {
+                                            error!("Re-registration failed: {}", re);
+                                        }
+                                    } else {
                                         debug!(
-                                            lease_id,
+                                            lease_id = current_lease_id,
                                             ttl = resp.ttl(),
                                             "Lease renewed"
                                         );
                                     }
-                                    Ok(None) => {
-                                        warn!("Keep alive stream ended");
-                                    }
-                                    Err(e) => {
-                                        warn!("Failed to receive keep alive response: {}", e);
-                                    }
                                 }
-                            }
-                            Err(e) => {
-                                error!("Failed to create keep alive: {}", e);
-                                // 租约可能已过期，尝试重新注册
-                                if let Some(inst) = instance.read().await.clone() {
-                                    warn!(
-                                        service = %inst.name,
-                                        "Lease expired, service may need re-registration"
-                                    );
+                                Ok(None) => {
+                                    warn!("Keep alive stream ended, will recreate");
+                                    keeper_and_stream = None;
+                                }
+                                Err(e) => {
+                                    warn!("Failed to receive keep alive response: {}", e);
+                                    keeper_and_stream = None;
                                 }
                             }
                         }
@@ -261,6 +291,69 @@ impl ServiceRegistry {
         info!(
             interval_secs = self.config.heartbeat_interval,
             "Heartbeat task started"
+        );
+
+        Ok(())
+    }
+
+    /// 重新注册服务（在心跳任务内部调用）
+    async fn re_register(
+        client: &mut EtcdClient,
+        config: &RegistryConfig,
+        instance_holder: &Arc<RwLock<Option<ServiceInstance>>>,
+        lease_id_holder: &Arc<RwLock<Option<i64>>>,
+        current_lease_id: &mut i64,
+        keeper_and_stream: &mut Option<(
+            etcd_client::LeaseKeeper,
+            etcd_client::LeaseKeepAliveStream,
+        )>,
+    ) -> AppResult<()> {
+        let inst = instance_holder.read().await.clone()
+            .ok_or_else(|| AppError::internal("No instance to re-register"))?;
+
+        // 创建新租约
+        let lease = client
+            .inner()
+            .lease_grant(config.lease_ttl, None)
+            .await
+            .map_err(|e| AppError::internal(format!("Failed to create lease for re-registration: {}", e)))?;
+
+        let new_lease_id = lease.id();
+
+        // 重新写入 etcd
+        let key = format!(
+            "{}/{}/instances/{}",
+            config.prefix, inst.name, inst.id
+        );
+        let value = serde_json::to_string(&inst)
+            .map_err(|e| AppError::internal(format!("Failed to serialize instance: {}", e)))?;
+
+        let options = etcd_client::PutOptions::new().with_lease(new_lease_id);
+        client
+            .inner()
+            .put(key.as_bytes(), value.as_bytes(), Some(options))
+            .await
+            .map_err(|e| AppError::internal(format!("Failed to re-register service: {}", e)))?;
+
+        // 更新状态
+        *current_lease_id = new_lease_id;
+        *lease_id_holder.write().await = Some(new_lease_id);
+
+        // 创建新的 keep-alive 流
+        match client.inner().lease_keep_alive(new_lease_id).await {
+            Ok(ks) => {
+                *keeper_and_stream = Some(ks);
+            }
+            Err(e) => {
+                warn!("Failed to create keep alive stream after re-registration: {}", e);
+                *keeper_and_stream = None;
+            }
+        }
+
+        info!(
+            service = %inst.name,
+            new_lease_id,
+            "Service re-registered after lease expiry"
         );
 
         Ok(())

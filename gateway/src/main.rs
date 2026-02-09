@@ -36,6 +36,7 @@ struct AppState {
     token_service: TokenService,
     notify_tx: Arc<broadcast::Sender<String>>,
     rate_limit_middleware: Arc<rate_limit::RateLimitMiddleware>,
+    service_discovery: discovery::ServiceDiscoveryManager,
 }
 
 #[tokio::main]
@@ -141,8 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     info!("Connecting to IAM service at {}", iam_endpoint);
     info!("Connecting to Tenant service at {}", tenant_endpoint);
     let grpc_clients =
-        grpc::GrpcClients::new_multi(iam_endpoint, tenant_endpoint)
-            .await?;
+        grpc::GrpcClients::new_multi(iam_endpoint, tenant_endpoint)?;
 
     // 初始化 Redis 连接管理器
     info!("Connecting to Redis at {}", config.redis_url);
@@ -207,6 +207,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         token_service,
         notify_tx,
         rate_limit_middleware,
+        service_discovery,
     };
 
     let app = create_app(state, &config);

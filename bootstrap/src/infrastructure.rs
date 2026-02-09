@@ -162,7 +162,7 @@ impl Infrastructure {
         // 6. 创建 Etcd 客户端（可选）
         let etcd_client = if let Some(etcd_config) = config.etcd.as_ref() {
             let mut etcd_adapter_config =
-                EtcdAdapterConfig::from_endpoint(etcd_config.url.expose_secret().clone());
+                EtcdAdapterConfig::from_endpoint(etcd_config.connection_url());
 
             if let (Some(user), Some(pass)) = (&etcd_config.username, &etcd_config.password) {
                 etcd_adapter_config =

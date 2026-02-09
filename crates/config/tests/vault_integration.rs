@@ -41,7 +41,7 @@ async fn test_vault_config_loading() {
             }
 
             if let Some(etcd) = config.etcd {
-                println!("📦 Etcd URL: {}", etcd.url.expose_secret());
+                println!("📦 Etcd URL: {}", etcd.connection_url());
                 println!("🚀 验证通过：成功从 Vault 获取 Etcd 配置！");
             }
 

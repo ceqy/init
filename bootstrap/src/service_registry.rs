@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tracing::{info, warn};
 
 /// 服务注册管理器
+#[derive(Clone)]
 pub struct ServiceRegistryManager {
     registry: Option<Arc<ServiceRegistry>>,
 }
@@ -36,7 +37,7 @@ impl ServiceRegistryManager {
 
         // 构建 etcd 配置
         let mut etcd_client_config =
-            EtcdConfig::from_endpoint(etcd_config.url.expose_secret().clone());
+            EtcdConfig::from_endpoint(etcd_config.connection_url());
 
         if let (Some(user), Some(pass)) = (&etcd_config.username, &etcd_config.password) {
             etcd_client_config =

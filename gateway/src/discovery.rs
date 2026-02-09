@@ -11,6 +11,7 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 /// 服务发现管理器
+#[derive(Clone)]
 pub struct ServiceDiscoveryManager {
     discovery: Option<Arc<RwLock<ServiceDiscovery>>>,
 }
