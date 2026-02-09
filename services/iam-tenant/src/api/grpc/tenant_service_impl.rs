@@ -52,6 +52,7 @@ use crate::infrastructure::cache::{
     CachedFeatureFlag, CachedQuota, CachedTenantStatus, TenantCache,
 };
 use crate::infrastructure::events::EventPublisher;
+use crate::infrastructure::singleflight::Singleflight;
 
 use super::conversions::{to_audit_info, to_timestamp, to_timestamp_opt};
 
@@ -68,6 +69,10 @@ pub struct TenantServiceImpl {
     token_service: Arc<TokenService>,
     tenant_cache: Arc<dyn TenantCache>,
     event_publisher: Arc<dyn EventPublisher>,
+    // Singleflight — 缓存击穿防护
+    sf_tenant_status: Arc<Singleflight<CachedTenantStatus>>,
+    sf_quota: Arc<Singleflight<CachedQuota>>,
+    sf_feature_flag: Arc<Singleflight<CachedFeatureFlag>>,
 }
 
 impl TenantServiceImpl {
@@ -90,6 +95,9 @@ impl TenantServiceImpl {
             token_service,
             tenant_cache,
             event_publisher,
+            sf_tenant_status: Arc::new(Singleflight::new()),
+            sf_quota: Arc::new(Singleflight::new()),
+            sf_feature_flag: Arc::new(Singleflight::new()),
         }
     }
 
@@ -526,33 +534,50 @@ impl TenantService for TenantServiceImpl {
             }));
         }
 
-        // 2. 缓存未命中，从数据库查询
+        // 2. 缓存未命中，通过 singleflight 从数据库查询（防止缓存击穿）
         tracing::debug!(tenant_id = %tenant_id, quota_key = %quota_key, "Quota cache miss");
-        let command = CheckQuotaCommand {
-            tenant_id: tenant_id.clone(),
-            resource_type: quota_key.clone(),
-            requested_amount: req.amount,
-        };
+        let sf_key = format!("{}:{}", tenant_id, quota_key);
+        let quota_repo = self.quota_repo.clone();
+        let tenant_cache = self.tenant_cache.clone();
+        let tid = tenant_id.clone();
+        let qk = quota_key.clone();
+        let requested_amount = req.amount;
 
-        let handler = CheckQuotaHandler::new(self.quota_repo.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to check quota: {}", e))
-        })?;
+        let cached_quota = self
+            .sf_quota
+            .load(&sf_key, || async move {
+                let command = CheckQuotaCommand {
+                    tenant_id: tid.clone(),
+                    resource_type: qk.clone(),
+                    requested_amount,
+                };
+                let handler = CheckQuotaHandler::new(quota_repo);
+                let result = handler
+                    .handle(command)
+                    .await
+                    .map_err(|e| format!("Failed to check quota: {}", e))?;
 
-        // 3. 写入缓存
-        let cached_quota = CachedQuota {
-            limit_value: result.quota_limit,
-            current_usage: result.current_usage,
-        };
-        if let Err(e) = self.tenant_cache.cache_quota(tenant_id, quota_key, &cached_quota).await {
-            tracing::warn!(tenant_id = %tenant_id, quota_key = %quota_key, error = %e, "Failed to cache quota");
-        }
+                let cached = CachedQuota {
+                    limit_value: result.quota_limit,
+                    current_usage: result.current_usage,
+                };
+                // 写入缓存
+                if let Err(e) = tenant_cache.cache_quota(&tid, &qk, &cached).await {
+                    tracing::warn!(tenant_id = %tid, quota_key = %qk, error = %e, "Failed to cache quota");
+                }
+                Ok(cached)
+            })
+            .await
+            .map_err(|e| Status::internal(e))?;
+
+        let remaining = cached_quota.limit_value - cached_quota.current_usage;
+        let allowed = req.amount <= remaining;
 
         Ok(Response::new(ProtoCheckQuotaResponse {
-            allowed: result.allowed,
-            limit: result.quota_limit,
-            current_usage: result.current_usage,
-            available: result.remaining,
+            allowed,
+            limit: cached_quota.limit_value,
+            current_usage: cached_quota.current_usage,
+            available: remaining,
         }))
     }
 
@@ -680,30 +705,43 @@ impl TenantService for TenantServiceImpl {
             }));
         }
 
-        // 2. 缓存未命中，从数据库查询
+        // 2. 缓存未命中，通过 singleflight 从数据库查询（防止缓存击穿）
         tracing::debug!(tenant_id = %tenant_id, feature_key = %feature_key, "Feature flag cache miss");
-        let command = CheckFeatureEnabledCommand {
-            tenant_id: tenant_id.clone(),
-            feature_key: feature_key.clone(),
-        };
+        let sf_key = format!("{}:{}", tenant_id, feature_key);
+        let feature_flag_repo = self.feature_flag_repo.clone();
+        let tenant_cache = self.tenant_cache.clone();
+        let tid = tenant_id.clone();
+        let fk = feature_key.clone();
 
-        let handler = CheckFeatureEnabledHandler::new(self.feature_flag_repo.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to check feature: {}", e))
-        })?;
+        let cached_flag = self
+            .sf_feature_flag
+            .load(&sf_key, || async move {
+                let command = CheckFeatureEnabledCommand {
+                    tenant_id: tid.clone(),
+                    feature_key: fk.clone(),
+                };
+                let handler = CheckFeatureEnabledHandler::new(feature_flag_repo);
+                let result = handler
+                    .handle(command)
+                    .await
+                    .map_err(|e| format!("Failed to check feature: {}", e))?;
 
-        // 3. 写入缓存
-        let cached_flag = CachedFeatureFlag {
-            enabled: result.enabled,
-            config: result.config.clone(),
-        };
-        if let Err(e) = self.tenant_cache.cache_feature_flag(tenant_id, feature_key, &cached_flag).await {
-            tracing::warn!(tenant_id = %tenant_id, feature_key = %feature_key, error = %e, "Failed to cache feature flag");
-        }
+                let cached = CachedFeatureFlag {
+                    enabled: result.enabled,
+                    config: result.config.clone(),
+                };
+                // 写入缓存
+                if let Err(e) = tenant_cache.cache_feature_flag(&tid, &fk, &cached).await {
+                    tracing::warn!(tenant_id = %tid, feature_key = %fk, error = %e, "Failed to cache feature flag");
+                }
+                Ok(cached)
+            })
+            .await
+            .map_err(|e| Status::internal(e))?;
 
         Ok(Response::new(ProtoCheckFeatureEnabledResponse {
-            enabled: result.enabled,
-            config: result.config.unwrap_or_default(),
+            enabled: cached_flag.enabled,
+            config: cached_flag.config.unwrap_or_default(),
         }))
     }
 
@@ -851,34 +889,46 @@ impl TenantService for TenantServiceImpl {
             }));
         }
 
-        // 2. 缓存未命中，从数据库查询
+        // 2. 缓存未命中，通过 singleflight 从数据库查询（防止缓存击穿）
         tracing::debug!(tenant_id = %tenant_id, "Tenant status cache miss");
-        let query = GetTenantQuery { id: tenant_id.clone() };
+        let sf_key = tenant_id.clone();
+        let tenant_repo = self.tenant_repo.clone();
+        let tenant_cache = self.tenant_cache.clone();
+        let tid = tenant_id.clone();
 
-        let handler = GetTenantHandler::new(self.tenant_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Tenant not found: {}", e))
-        })?;
+        let cached_status = self
+            .sf_tenant_status
+            .load(&sf_key, || async move {
+                let query = GetTenantQuery { id: tid.clone() };
+                let handler = GetTenantHandler::new(tenant_repo);
+                let dto = handler
+                    .handle(query)
+                    .await
+                    .map_err(|e| format!("Tenant not found: {}", e))?;
 
-        // 判断是否可访问 (与领域模型 Tenant::can_access() 保持一致)
-        let can_access = matches!(dto.status.as_str(), "ACTIVE" | "TRIAL" | "PAYMENT_OVERDUE");
+                let can_access =
+                    matches!(dto.status.as_str(), "ACTIVE" | "TRIAL" | "PAYMENT_OVERDUE");
 
-        // 3. 写入缓存
-        let cached_status = CachedTenantStatus {
-            status: dto.status.clone(),
-            region_id: dto.region_id.clone(),
-            isolation_level: dto.isolation_level.clone(),
-            can_access,
-        };
-        if let Err(e) = self.tenant_cache.cache_tenant_status(tenant_id, &cached_status).await {
-            tracing::warn!(tenant_id = %tenant_id, error = %e, "Failed to cache tenant status");
-        }
+                let cached = CachedTenantStatus {
+                    status: dto.status,
+                    region_id: dto.region_id,
+                    isolation_level: dto.isolation_level,
+                    can_access,
+                };
+                // 写入缓存
+                if let Err(e) = tenant_cache.cache_tenant_status(&tid, &cached).await {
+                    tracing::warn!(tenant_id = %tid, error = %e, "Failed to cache tenant status");
+                }
+                Ok(cached)
+            })
+            .await
+            .map_err(|e| Status::not_found(e))?;
 
         Ok(Response::new(ProtoGetTenantStatusResponse {
-            status: dto.status,
-            region_id: dto.region_id,
-            isolation_level: dto.isolation_level,
-            can_access,
+            status: cached_status.status,
+            region_id: cached_status.region_id,
+            isolation_level: cached_status.isolation_level,
+            can_access: cached_status.can_access,
         }))
     }
 

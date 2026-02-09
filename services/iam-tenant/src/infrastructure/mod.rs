@@ -5,3 +5,4 @@ pub mod cleanup;
 pub mod events;
 pub mod lock;
 pub mod persistence;
+pub mod singleflight;
