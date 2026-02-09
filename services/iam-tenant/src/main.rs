@@ -25,7 +25,12 @@ use infrastructure::events::{
 use infrastructure::persistence::*;
 use ports::{CachePort, OutboxPort};
 use tonic::transport::Server;
+use tonic_reflection::server::Builder as ReflectionBuilder;
 use tracing::{info, warn};
+
+/// 文件描述符集 (用于 gRPC 反射)
+pub const FILE_DESCRIPTOR_SET: &[u8] =
+    tonic::include_file_descriptor_set!("iam_tenant_descriptor");
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -142,6 +147,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _cleanup_handle = cleanup_task.start(cleanup_shutdown_token);
         info!("Periodic cleanup task started");
 
+        // 组装 LockService (Etcd)
+        let _lock_service: Option<Arc<dyn domain::services::lock::LockService>> =
+            if let Some(etcd_config) = &infra.config().etcd {
+                use secrecy::ExposeSecret;
+                let endpoints = vec![format!("{}:{}", etcd_config.host, etcd_config.port)];
+
+                let adapter_config = adapter_etcd::EtcdConfig {
+                    endpoints,
+                    username: etcd_config.username.clone(),
+                    password: etcd_config
+                        .password
+                        .as_ref()
+                        .map(|p| p.expose_secret().clone()),
+                    connect_timeout_secs: 5,
+                };
+
+                match adapter_etcd::EtcdClient::new(adapter_config).await {
+                    Ok(client) => {
+                        let client = Arc::new(tokio::sync::Mutex::new(client));
+                        info!("Etcd lock service initialized");
+                        Some(Arc::new(
+                            infrastructure::lock::EtcdLockService::new(client),
+                        ))
+                    }
+                    Err(e) => {
+                        warn!("Failed to create Etcd client, continuing without lock service: {}", e);
+                        None
+                    }
+                }
+            } else {
+                warn!("Etcd not configured, lock service unavailable");
+                None
+            };
+
         // 组装 Service
         let service = TenantServiceImpl::new(
             tenant_repo,
@@ -154,7 +193,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             event_publisher,
         );
 
-        let router = server.add_service(TenantServiceServer::new(service));
+        // 构建 gRPC 反射服务
+        let reflection_service = ReflectionBuilder::configure()
+            .register_encoded_file_descriptor_set(FILE_DESCRIPTOR_SET)
+            .build_v1()?;
+
+        let router = server
+            .add_service(TenantServiceServer::new(service))
+            .add_service(reflection_service);
 
         Ok(router) as Result<tonic::transport::server::Router, Box<dyn std::error::Error>>
     })

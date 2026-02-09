@@ -3264,6 +3264,7 @@ dependencies = [
 name = "iam-tenant"
 version = "0.1.0"
 dependencies = [
+ "adapter-etcd",
  "adapter-kafka",
  "adapter-postgres",
  "adapter-redis",
@@ -3278,6 +3279,7 @@ dependencies = [
  "dotenvy",
  "errors",
  "event-core",
+ "hex",
  "ports",
  "prost",
  "prost-types",
@@ -3291,6 +3293,7 @@ dependencies = [
  "tokio-util",
  "tonic 0.13.1",
  "tonic-build 0.13.1",
+ "tonic-reflection",
  "tracing",
  "tracing-subscriber",
  "uuid",

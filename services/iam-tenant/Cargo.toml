@@ -27,10 +27,12 @@ event-core = { workspace = true }
 adapter-postgres = { workspace = true }
 adapter-redis = { workspace = true }
 adapter-kafka = { workspace = true }
+adapter-etcd = { workspace = true }
 bootstrap = { workspace = true }
 
 # gRPC
 tonic = { workspace = true }
+tonic-reflection = { workspace = true }
 prost = { workspace = true }
 prost-types = { workspace = true }
 
@@ -58,6 +60,9 @@ secrecy = { workspace = true }
 
 # 环境变量加载
 dotenvy = { workspace = true }
+
+# 分布式锁
+hex = { workspace = true }
 
 [build-dependencies]
 tonic-build = { workspace = true }

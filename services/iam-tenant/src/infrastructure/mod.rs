@@ -3,4 +3,5 @@
 pub mod cache;
 pub mod cleanup;
 pub mod events;
+pub mod lock;
 pub mod persistence;
