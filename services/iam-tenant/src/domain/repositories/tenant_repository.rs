@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 // services/iam-tenant/src/domain/repositories/tenant_repository.rs
 
 use async_trait::async_trait;

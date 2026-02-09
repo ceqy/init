@@ -6,7 +6,7 @@ mod tenant_service_impl;
 pub use tenant_service_impl::TenantServiceImpl;
 
 // 重新导出 proto 生成的类型
-pub use cuba::iam::tenant::tenant_service_server::{TenantService, TenantServiceServer};
+pub use cuba::iam::tenant::tenant_service_server::TenantServiceServer;
 
 // 包含 tonic 生成的代码
 pub mod cuba {
