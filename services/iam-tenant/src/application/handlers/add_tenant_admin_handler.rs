@@ -1,0 +1,68 @@
+use std::sync::Arc;
+
+use errors::{AppError, AppResult};
+use tracing::info;
+use uuid::Uuid;
+
+use crate::application::commands::{AddTenantAdminCommand, AddTenantAdminResponse};
+use crate::domain::entities::{AdminRole, TenantAdmin, TenantId};
+use crate::domain::repositories::TenantAdminRepository;
+
+pub struct AddTenantAdminHandler {
+    admin_repo: Arc<dyn TenantAdminRepository>,
+}
+
+impl AddTenantAdminHandler {
+    pub fn new(admin_repo: Arc<dyn TenantAdminRepository>) -> Self {
+        Self { admin_repo }
+    }
+
+    pub async fn handle(&self, command: AddTenantAdminCommand) -> AppResult<AddTenantAdminResponse> {
+        info!(
+            tenant_id = %command.tenant_id,
+            user_id = %command.user_id,
+            role = %command.role,
+            "Handling AddTenantAdminCommand"
+        );
+
+        let tenant_id = TenantId::from_uuid(
+            Uuid::parse_str(&command.tenant_id)
+                .map_err(|e| AppError::validation(format!("Invalid tenant_id: {}", e)))?,
+        );
+
+        let user_id = Uuid::parse_str(&command.user_id)
+            .map_err(|e| AppError::validation(format!("Invalid user_id: {}", e)))?;
+
+        // Check if already an admin
+        let existing = self
+            .admin_repo
+            .find_by_tenant_and_user(&tenant_id, &common::UserId(user_id))
+            .await?;
+        if existing.is_some() {
+            return Err(AppError::conflict("User is already an admin of this tenant"));
+        }
+
+        let role: AdminRole = command
+            .role
+            .parse()
+            .map_err(|_| AppError::validation(format!("Invalid role: {}", command.role)))?;
+
+        let invited_by = command
+            .invited_by
+            .as_deref()
+            .map(|s| Uuid::parse_str(s))
+            .transpose()
+            .map_err(|e| AppError::validation(format!("Invalid invited_by: {}", e)))?;
+
+        let admin = TenantAdmin::new(tenant_id, user_id, role, invited_by)
+            .map_err(|e| AppError::validation(e.to_string()))?;
+
+        self.admin_repo.save(&admin).await?;
+
+        info!(admin_id = %admin.id, "TenantAdmin created");
+
+        Ok(AddTenantAdminResponse {
+            id: admin.id.to_string(),
+        })
+    }
+}
