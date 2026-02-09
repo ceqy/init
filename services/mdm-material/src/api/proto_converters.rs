@@ -367,6 +367,7 @@ fn proto_to_money(proto: Option<common::v1::Money>) -> Option<Money> {
 }
 
 /// Domain Money 转换为 Proto Money
+#[allow(dead_code)]
 fn money_to_proto(money: &Option<Money>) -> Option<common::v1::Money> {
     money.as_ref().map(|m| common::v1::Money {
         currency: m.currency.clone(),
