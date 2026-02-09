@@ -1,5 +1,5 @@
 //! Domain layer - entities and repository interfaces
 
-mod repository;
-
-pub use repository::Repository;
+pub mod config_entity;
+pub mod number_range;
+pub mod repositories;

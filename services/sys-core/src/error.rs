@@ -22,6 +22,9 @@ pub enum ServiceError {
 
     #[error("Conflict: {0}")]
     Conflict(String),
+
+    #[error("Resource exhausted: {0}")]
+    ResourceExhausted(String),
 }
 
 impl From<ServiceError> for Status {
@@ -33,6 +36,7 @@ impl From<ServiceError> for Status {
             ServiceError::Internal(msg) => Status::internal(msg),
             ServiceError::Unauthorized(msg) => Status::unauthenticated(msg),
             ServiceError::Conflict(msg) => Status::already_exists(msg),
+            ServiceError::ResourceExhausted(msg) => Status::resource_exhausted(msg),
         }
     }
 }
