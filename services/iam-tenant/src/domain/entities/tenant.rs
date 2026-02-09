@@ -330,9 +330,33 @@ impl Tenant {
 
     /// 设置自定义域名
     pub fn set_custom_domain(&mut self, domain: String) -> Result<TenantEvent, TenantError> {
-        // 验证域名格式
-        if !domain.contains('.') {
-            return Err(TenantError::Validation("Invalid domain format".to_string()));
+        // 验证域名格式: 至少有一个点，每段只含字母数字和连字符，不以连字符开头或结尾
+        if domain.is_empty() {
+            return Err(TenantError::Validation("Domain cannot be empty".to_string()));
+        }
+
+        let labels: Vec<&str> = domain.split('.').collect();
+        if labels.len() < 2 {
+            return Err(TenantError::Validation("Domain must have at least two labels (e.g. example.com)".to_string()));
+        }
+
+        for label in &labels {
+            if label.is_empty() {
+                return Err(TenantError::Validation("Domain contains empty label".to_string()));
+            }
+            if label.starts_with('-') || label.ends_with('-') {
+                return Err(TenantError::Validation("Domain label cannot start or end with hyphen".to_string()));
+            }
+            if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return Err(TenantError::Validation("Domain contains invalid characters".to_string()));
+            }
+        }
+
+        // TLD 不能是纯数字
+        if let Some(tld) = labels.last() {
+            if tld.chars().all(|c| c.is_ascii_digit()) {
+                return Err(TenantError::Validation("Domain TLD cannot be purely numeric".to_string()));
+            }
         }
 
         self.domain = Some(domain.clone());
@@ -379,10 +403,33 @@ impl Tenant {
 
     /// 添加 IP 白名单
     pub fn add_ip_whitelist(&mut self, cidr: String) -> Result<(), TenantError> {
-        // 简单验证 CIDR 格式
-        if !cidr.contains('/') && !cidr.contains('.') {
-            return Err(TenantError::Validation("Invalid CIDR format".to_string()));
+        // 验证 CIDR 格式: IP/prefix 或纯 IP
+        let (ip_str, prefix_opt) = if let Some((ip, prefix)) = cidr.split_once('/') {
+            (ip, Some(prefix))
+        } else {
+            (cidr.as_str(), None)
+        };
+
+        // 验证 IP 地址格式 (IPv4)
+        let octets: Vec<&str> = ip_str.split('.').collect();
+        if octets.len() != 4 {
+            return Err(TenantError::Validation(format!("Invalid CIDR: '{}' is not a valid IPv4 address", ip_str)));
         }
+        for octet in &octets {
+            match octet.parse::<u16>() {
+                Ok(n) if n <= 255 => {}
+                _ => return Err(TenantError::Validation(format!("Invalid CIDR: '{}' contains invalid octet", ip_str))),
+            }
+        }
+
+        // 验证前缀长度
+        if let Some(prefix) = prefix_opt {
+            match prefix.parse::<u8>() {
+                Ok(n) if n <= 32 => {}
+                _ => return Err(TenantError::Validation(format!("Invalid CIDR prefix length: '{}' (must be 0-32)", prefix))),
+            }
+        }
+
         if !self.ip_whitelist.contains(&cidr) {
             self.ip_whitelist.push(cidr);
         }
@@ -442,8 +489,25 @@ impl Tenant {
             return Err(TenantError::Validation("Email cannot be empty".to_string()));
         }
 
-        if !email.contains('@') {
-            return Err(TenantError::Validation("Invalid email format".to_string()));
+        // 基本格式: local@domain.tld
+        let parts: Vec<&str> = email.splitn(2, '@').collect();
+        if parts.len() != 2 {
+            return Err(TenantError::Validation("Invalid email format: missing @".to_string()));
+        }
+
+        let (local, domain) = (parts[0], parts[1]);
+
+        if local.is_empty() {
+            return Err(TenantError::Validation("Invalid email format: empty local part".to_string()));
+        }
+
+        if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+            return Err(TenantError::Validation("Invalid email format: invalid domain".to_string()));
+        }
+
+        // 域名部分只允许字母、数字、连字符和点
+        if !domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+            return Err(TenantError::Validation("Invalid email format: domain contains invalid characters".to_string()));
         }
 
         Ok(())
