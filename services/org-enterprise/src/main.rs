@@ -29,7 +29,8 @@ pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("org_
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run_server("config", |infra: Infrastructure, mut server| async move {
+    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
+    run_server(config_dir, |infra: Infrastructure, mut server| async move {
         info!("Initializing org-enterprise Service...");
 
         let pool = infra.postgres_pool();
@@ -40,8 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let reflection_service = ReflectionBuilder::configure()
             .register_encoded_file_descriptor_set(FILE_DESCRIPTOR_SET)
-            .build_v1()
-            .unwrap();
+            .build_v1()?;
 
         Ok(server.add_service(reflection_service))
     })

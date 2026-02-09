@@ -2,14 +2,14 @@ app_name = "iam-identity"
 app_env = "development"
 
 [database]
-url = "postgres://postgres:postgres@localhost:5432/erp"
+url = "postgres://postgres:postgres@localhost:5432/iam_identity"
 max_connections = 10
 
 [redis]
 url = "redis://localhost:6379"
 
 [jwt]
-secret = "your-super-secret-key-change-in-production"
+secret = "your-super-secret-key-change-in-production-at-least-32-chars"
 expires_in = 3600
 refresh_expires_in = 604800
 
@@ -22,8 +22,8 @@ smtp_host = "localhost"
 smtp_port = 1025
 username = ""
 password = ""
-from_email = "noreply@erp.local"
-from_name = "ERP"
+from_email = "noreply@localhost"
+from_name = "IAM Identity"
 use_tls = false
 timeout_secs = 30
 

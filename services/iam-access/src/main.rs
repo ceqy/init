@@ -43,7 +43,8 @@ pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("iam_
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 使用 bootstrap 统一启动模式
-    run_server("config", |infra: Infrastructure, mut server| async move {
+    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
+    run_server(config_dir, |infra: Infrastructure, mut server| async move {
         info!("Initializing IAM Access Service...");
 
         // 获取基础设施资源
@@ -272,8 +273,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 构建反射服务
         let reflection_service = ReflectionBuilder::configure()
             .register_encoded_file_descriptor_set(FILE_DESCRIPTOR_SET)
-            .build_v1()
-            .unwrap();
+            .build_v1()?;
 
         // 注册服务并启动
         // 使用 with_interceptor 注入追踪拦截器

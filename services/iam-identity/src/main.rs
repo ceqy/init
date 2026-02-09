@@ -88,7 +88,9 @@ impl SmsSender for NoOpSmsSender {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run_server("config", |infra: Infrastructure, mut server: Server| async move {
+    // 使用 CARGO_MANIFEST_DIR 获取服务目录，支持从任意位置运行
+    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
+    run_server(config_dir, |infra: Infrastructure, mut server: Server| async move {
         // 从 Infrastructure 获取资源
         let pool = infra.postgres_pool();
         let token_service = infra.token_service();
@@ -105,15 +107,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let totp_service = Arc::new(TotpService::new("ERP".to_string()));
 
         // 组装邮件客户端
+        let email_cfg = config.email.as_ref()
+            .ok_or_else(|| errors::AppError::internal("Email configuration is required for iam-identity (email)"))?;
         let email_config = adapter_email::EmailConfig {
-            smtp_host: config.email.smtp_host.clone(),
-            smtp_port: config.email.smtp_port,
-            username: config.email.username.clone(),
-            password: config.email.password.clone(),
-            from_email: config.email.from_email.clone(),
-            from_name: config.email.from_name.clone(),
-            use_tls: config.email.use_tls,
-            timeout_secs: config.email.timeout_secs,
+            smtp_host: email_cfg.smtp_host.clone(),
+            smtp_port: email_cfg.smtp_port,
+            username: email_cfg.username.clone(),
+            password: email_cfg.password.clone(),
+            from_email: email_cfg.from_email.clone(),
+            from_name: email_cfg.from_name.clone(),
+            use_tls: email_cfg.use_tls,
+            timeout_secs: email_cfg.timeout_secs,
         };
         let email_client = Arc::new(EmailClient::new(email_config));
         let email_sender: Arc<dyn EmailSender> = email_client;
@@ -219,7 +223,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let event_publisher: Arc<dyn EventPublisher> = Arc::new(BroadcastEventPublisher::new(event_publishers));
 
         // 密码重置配置
-        let password_reset_config = config.password_reset.clone();
+        let password_reset_config = config.password_reset.clone()
+            .ok_or_else(|| errors::AppError::internal("Password reset configuration is required for iam-identity (password_reset)"))?;
 
         // 组装 Repositories（依赖 domain trait）
         let session_repo: Arc<dyn SessionRepository> =
@@ -237,8 +242,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 
         // 组装 WebAuthn 服务
-        let rp_id = config.webauthn.rp_id.clone();
-        let rp_origin = config.webauthn.rp_origin
+        let webauthn_cfg = config.webauthn.as_ref()
+            .ok_or_else(|| errors::AppError::internal("WebAuthn configuration is required for iam-identity (webauthn)"))?;
+        let rp_id = webauthn_cfg.rp_id.clone();
+        let rp_origin = webauthn_cfg.rp_origin
             .parse()
             .map_err(|e| errors::AppError::internal(format!("Invalid RP origin: {}", e)))?;
 
