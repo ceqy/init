@@ -10,6 +10,7 @@ mod error;
 mod infrastructure;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use api::grpc::{TenantServiceImpl, TenantServiceServer};
 use adapter_postgres::PostgresOutbox;
@@ -17,8 +18,9 @@ use bootstrap::{run_server, Infrastructure};
 use domain::repositories::*;
 use infrastructure::cache::{RedisTenantCache, TenantCache};
 use infrastructure::events::{
-    BroadcastEventPublisher, EventPublisher, KafkaEventPublisher, LoggingEventPublisher,
-    OutboxProcessor, OutboxProcessorConfig, PostgresEventStore,
+    BroadcastEventPublisher, EventPublisher, EventStoreRepository, KafkaEventPublisher,
+    LoggingEventPublisher, OutboxProcessor, OutboxProcessorConfig, PostgresEventStore,
+    PostgresEventStoreRepository,
 };
 use infrastructure::persistence::*;
 use ports::{CachePort, OutboxPort};
@@ -123,6 +125,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(PostgresFeatureFlagRepository::new(pool.clone()));
         let config_repo: Arc<dyn TenantConfigRepository> =
             Arc::new(PostgresTenantConfigRepository::new(pool.clone()));
+
+        // 组装 EventStoreRepository（审计查询用）
+        let _event_store_repo: Arc<dyn EventStoreRepository> =
+            Arc::new(PostgresEventStoreRepository::new(pool.clone()));
+
+        // 组装 CleanupTask 并启动
+        let cleanup_task = Arc::new(infrastructure::cleanup::CleanupTask::new(
+            tenant_repo.clone(),
+            subscription_repo.clone(),
+            quota_repo.clone(),
+            event_publisher.clone(),
+            Duration::from_secs(3600),
+        ));
+        let cleanup_shutdown_token = shutdown_token.clone();
+        let _cleanup_handle = cleanup_task.start(cleanup_shutdown_token);
+        info!("Periodic cleanup task started");
 
         // 组装 Service
         let service = TenantServiceImpl::new(

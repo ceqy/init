@@ -2,7 +2,6 @@
 
 mod postgres_feature_flag_repository;
 mod postgres_subscription_repository;
-mod postgres_tenant_admin_repository;
 mod postgres_tenant_config_repository;
 mod postgres_tenant_quota_repository;
 mod postgres_tenant_repository;

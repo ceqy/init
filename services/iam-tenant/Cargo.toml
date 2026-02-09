@@ -64,3 +64,5 @@ tonic-build = { workspace = true }
 
 [dev-dependencies]
 dotenvy = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+serde_json = { workspace = true }
