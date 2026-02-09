@@ -24,7 +24,7 @@ use tonic_reflection::server::Builder as ReflectionBuilder;
 use tracing::info;
 
 use application::ServiceHandler;
-use infrastructure::persistence::PostgresRepository;
+use infrastructure::persistence::{PostgresConfigRepository, PostgresNumberRangeRepository};
 
 /// File descriptor set for gRPC reflection
 pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("sys_core_descriptor");
@@ -37,12 +37,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let pool = infra.postgres_pool();
 
-        // Initialize repository
-        let repo = Arc::new(PostgresRepository::new(pool));
-        info!("Repository initialized");
+        // Initialize repositories
+        let number_range_repo = Arc::new(PostgresNumberRangeRepository::new(pool.clone()));
+        let config_repo = Arc::new(PostgresConfigRepository::new(pool));
+        info!("Repositories initialized");
 
         // Initialize handler
-        let _handler = Arc::new(ServiceHandler::new(repo));
+        let _handler = Arc::new(ServiceHandler::new(number_range_repo, config_repo));
 
         // Build reflection service
         let reflection_service = ReflectionBuilder::configure()
