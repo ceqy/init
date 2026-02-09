@@ -1,27 +1,5 @@
-#![allow(dead_code)]
 //! 服务配置模块
-
-use serde::{Deserialize, Serialize};
-
-/// 租户服务配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TenantServiceConfig {
-    /// 最大租户数量限制
-    pub max_tenants: Option<usize>,
-    
-    /// 租户代码最小长度
-    pub tenant_code_min_length: usize,
-    
-    /// 租户代码最大长度
-    pub tenant_code_max_length: usize,
-}
-
-impl Default for TenantServiceConfig {
-    fn default() -> Self {
-        Self {
-            max_tenants: None,
-            tenant_code_min_length: 2,
-            tenant_code_max_length: 20,
-        }
-    }
-}
+//!
+//! 租户服务特有的配置项。
+//! 当前通过 bootstrap 的 AppConfig 加载全局配置，
+//! 服务特有配置项待后续需要时在此扩展。

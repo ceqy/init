@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use errors::AppResult;
 
 use crate::domain::repositories::{
-    FeatureFlagRepository, SubscriptionRepository, TenantConfigRepository, TenantQuotaRepository,
-    TenantRepository,
+    FeatureFlagRepository, SubscriptionRepository, TenantAdminRepository,
+    TenantConfigRepository, TenantQuotaRepository, TenantRepository,
 };
 
 /// Unit of Work trait
@@ -43,6 +43,9 @@ pub trait UnitOfWork: Send + Sync {
 
     /// 获取租户配置 Repository
     fn configs(&self) -> &dyn TenantConfigRepository;
+
+    /// 获取租户管理员 Repository
+    fn tenant_admins(&self) -> &dyn TenantAdminRepository;
 
     /// 提交事务
     async fn commit(self: Box<Self>) -> AppResult<()>;
