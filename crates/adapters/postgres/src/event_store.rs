@@ -254,6 +254,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_append_first_event_success(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
@@ -273,6 +274,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_append_sequential_events_success(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
@@ -298,6 +300,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_version_conflict_detection(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
@@ -326,6 +329,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_skip_version_detection(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
@@ -354,6 +358,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_get_events_from_version(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
@@ -379,6 +384,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[ignore = "requires PostgreSQL"]
     async fn test_different_aggregates_independent_versions(pool: PgPool) -> AppResult<()> {
         setup_event_store_table(&pool).await?;
         let store = PostgresEventStore::new(pool);
