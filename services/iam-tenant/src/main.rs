@@ -12,19 +12,23 @@ mod infrastructure;
 use std::sync::Arc;
 
 use api::grpc::{TenantServiceImpl, TenantServiceServer};
-use bootstrap::{run, Infrastructure};
+use adapter_postgres::PostgresOutbox;
+use bootstrap::{run_server, Infrastructure};
 use domain::repositories::*;
 use infrastructure::cache::{RedisTenantCache, TenantCache};
 use infrastructure::events::{
     BroadcastEventPublisher, EventPublisher, KafkaEventPublisher, LoggingEventPublisher,
+    OutboxProcessor, OutboxProcessorConfig, PostgresEventStore,
 };
 use infrastructure::persistence::*;
-use ports::CachePort;
+use ports::{CachePort, OutboxPort};
+use tonic::transport::Server;
 use tracing::{info, warn};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    run("config", |infra: Infrastructure| async move {
+    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
+    run_server(config_dir, |infra: Infrastructure, mut server: Server| async move {
         // 从 Infrastructure 获取资源
         let pool = infra.postgres_pool();
         let token_service = infra.token_service();
@@ -35,32 +39,78 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 组装租户缓存
         let tenant_cache: Arc<dyn TenantCache> = Arc::new(RedisTenantCache::new(cache.clone()));
 
-        // 组装事件发布器
-        let event_publisher: Arc<dyn EventPublisher> = {
-            let logging_publisher: Arc<dyn EventPublisher> = Arc::new(LoggingEventPublisher);
+        // 组装事件存储 (持久化到 PostgreSQL)
+        let event_store_publisher: Arc<dyn EventPublisher> =
+            Arc::new(PostgresEventStore::new(pool.clone()));
 
-            let kafka_config = infra.config().mq.as_ref().and_then(|mq| mq.kafka.as_ref());
+        // 组装日志事件发布器
+        let logging_publisher: Arc<dyn EventPublisher> = Arc::new(LoggingEventPublisher);
 
+        // 组装 Kafka 事件发布器
+        let kafka_config = infra.config().mq.as_ref().and_then(|mq| mq.kafka.as_ref());
+
+        let kafka_event_publisher: Option<Arc<dyn EventPublisher>> =
             if let Some(kafka_config) = kafka_config {
                 match KafkaEventPublisher::new(kafka_config, "tenant_domain_events") {
                     Ok(kafka_publisher) => {
                         info!("Kafka event publisher initialized");
-                        let kafka_publisher: Arc<dyn EventPublisher> = Arc::new(kafka_publisher);
-                        Arc::new(BroadcastEventPublisher::new(vec![
-                            logging_publisher,
-                            kafka_publisher,
-                        ]))
+                        Some(Arc::new(kafka_publisher))
                     }
                     Err(e) => {
-                        warn!("Failed to create Kafka publisher, falling back to logging only: {}", e);
-                        logging_publisher
+                        warn!(
+                            "Failed to create Kafka publisher, continuing without Kafka: {}",
+                            e
+                        );
+                        None
                     }
                 }
             } else {
                 warn!("Kafka not configured (mq.kafka), using logging-only event publisher");
-                logging_publisher
-            }
-        };
+                None
+            };
+
+        // 克隆一份 Kafka publisher 用于 Outbox 处理器
+        let kafka_publisher_for_outbox = kafka_event_publisher.clone();
+
+        // 组装广播事件发布器（EventStore + Logging + Kafka）
+        let mut event_publishers: Vec<Arc<dyn EventPublisher>> =
+            vec![event_store_publisher, logging_publisher];
+
+        if let Some(kafka_pub) = kafka_event_publisher {
+            event_publishers.push(kafka_pub);
+        }
+
+        let event_publisher: Arc<dyn EventPublisher> =
+            Arc::new(BroadcastEventPublisher::new(event_publishers));
+
+        // 组装 Outbox 和后台处理器
+        let outbox: Arc<dyn OutboxPort> = Arc::new(PostgresOutbox::new(pool.clone()));
+
+        // Outbox 处理器使用 Kafka publisher（如果可用）或 Logging publisher 作为重试目标
+        let outbox_retry_publisher: Arc<dyn EventPublisher> = kafka_publisher_for_outbox
+            .unwrap_or_else(|| Arc::new(LoggingEventPublisher));
+
+        let outbox_processor = Arc::new(OutboxProcessor::new(
+            outbox,
+            outbox_retry_publisher,
+            OutboxProcessorConfig::default(),
+        ));
+
+        // 启动 Outbox 后台处理任务
+        use tokio_util::sync::CancellationToken;
+        let shutdown_token = CancellationToken::new();
+        let outbox_shutdown_token = shutdown_token.clone();
+
+        let _outbox_handle = outbox_processor.clone().start(outbox_shutdown_token);
+        info!("Outbox processor started");
+
+        // 监听 shutdown 信号并取消后台任务
+        let shutdown_token_spawn = shutdown_token.clone();
+        tokio::spawn(async move {
+            bootstrap::shutdown_signal().await;
+            tracing::info!("Shutdown signal received, cancelling background tasks...");
+            shutdown_token_spawn.cancel();
+        });
 
         // 组装所有 Repositories
         let tenant_repo: Arc<dyn TenantRepository> =
@@ -86,7 +136,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             event_publisher,
         );
 
-        TenantServiceServer::new(service)
+        let router = server.add_service(TenantServiceServer::new(service));
+
+        Ok(router) as Result<tonic::transport::server::Router, Box<dyn std::error::Error>>
     })
-    .await
+    .await?;
+
+    info!("IAM Tenant Service stopped");
+    Ok(())
 }

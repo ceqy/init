@@ -156,7 +156,7 @@ impl TenantQuotaRepository for PostgresTenantQuotaRepository {
         for quota in quotas {
             sqlx::query(
                 r#"
-                INSERT INTO tenant_quotas (id, tenant_id, quota_key, quota_limit, current_usage,
+                INSERT INTO tenant_quotas (id, tenant_id, quota_key, limit_value, current_usage,
                                           created_at, created_by, updated_at, updated_by)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 "#,
