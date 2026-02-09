@@ -117,6 +117,22 @@ impl TenantServiceImpl {
         }
         Ok(())
     }
+
+    /// 验证租户处于可操作状态（非 DELETED / ARCHIVED）
+    async fn require_tenant_operable(&self, tenant_id: &str) -> Result<(), Status> {
+        let query = GetTenantQuery { id: tenant_id.to_string() };
+        let handler = GetTenantHandler::new(self.tenant_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Tenant not found: {}", e))
+        })?;
+
+        match dto.status.as_str() {
+            "DELETED" => Err(Status::failed_precondition("Tenant has been deleted")),
+            "ARCHIVED" => Err(Status::failed_precondition("Tenant has been archived")),
+            "OFFBOARDING" => Err(Status::failed_precondition("Tenant is being offboarded")),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[tonic::async_trait]
@@ -147,6 +163,11 @@ impl TenantService for TenantServiceImpl {
                 None
             } else {
                 Some(req.parent_tenant_id)
+            },
+            isolation_level: if req.isolation_level.is_empty() {
+                None
+            } else {
+                Some(req.isolation_level)
             },
         };
 
@@ -210,7 +231,8 @@ impl TenantService for TenantServiceImpl {
         Self::require_permission(&claims, "tenant:update")?;
 
         let req = request.into_inner();
-        
+        self.require_tenant_operable(&req.id).await?;
+
         let command = UpdateTenantCommand {
             id: req.id,
             name: Some(req.name),
@@ -380,7 +402,8 @@ impl TenantService for TenantServiceImpl {
         Self::require_permission(&claims, "subscription:create")?;
 
         let req = request.into_inner();
-        
+        self.require_tenant_operable(&req.tenant_id).await?;
+
         let command = CreateSubscriptionCommand {
             tenant_id: req.tenant_id,
             plan_type: req.plan_id,
@@ -440,7 +463,8 @@ impl TenantService for TenantServiceImpl {
         Self::require_permission(&claims, "subscription:update")?;
 
         let req = request.into_inner();
-        
+        self.require_tenant_operable(&req.tenant_id).await?;
+
         let command = UpgradeSubscriptionCommand {
             tenant_id: req.tenant_id,
             new_plan_type: req.new_plan_id,
@@ -462,7 +486,8 @@ impl TenantService for TenantServiceImpl {
         Self::require_permission(&claims, "subscription:update")?;
 
         let req = request.into_inner();
-        
+        self.require_tenant_operable(&req.tenant_id).await?;
+
         let command = DowngradeSubscriptionCommand {
             tenant_id: req.tenant_id,
             new_plan_id: req.new_plan_id,
@@ -541,6 +566,7 @@ impl TenantService for TenantServiceImpl {
         let req = request.into_inner();
         let tenant_id = req.tenant_id.clone();
         let quota_key = req.quota_key.clone();
+        self.require_tenant_operable(&tenant_id).await?;
 
         let command = UpdateQuotaCommand {
             tenant_id: req.tenant_id,
@@ -723,6 +749,7 @@ impl TenantService for TenantServiceImpl {
         let req = request.into_inner();
         let tenant_id = req.tenant_id.clone();
         let feature_key = req.feature_key.clone();
+        self.require_tenant_operable(&tenant_id).await?;
 
         let command = ToggleFeatureCommand {
             tenant_id: req.tenant_id,
@@ -784,7 +811,8 @@ impl TenantService for TenantServiceImpl {
         Self::require_permission(&claims, "config:update")?;
 
         let req = request.into_inner();
-        
+        self.require_tenant_operable(&req.tenant_id).await?;
+
         let command = UpdateConfigCommand {
             tenant_id: req.tenant_id,
             config_type: req.config_type,

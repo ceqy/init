@@ -39,7 +39,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find Subscription: {}", e)))?;
 
-        Ok(row.map(|r| r.try_into().ok()).flatten())
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow");
+                None
+            }
+        }))
     }
 
     async fn find_by_tenant_id(&self, tenant_id: &TenantId) -> AppResult<Option<Subscription>> {
@@ -61,7 +67,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find Subscription by tenant: {}", e)))?;
 
-        Ok(row.map(|r| r.try_into().ok()).flatten())
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow");
+                None
+            }
+        }))
     }
 
     async fn save(&self, subscription: &Subscription) -> AppResult<()> {
@@ -171,7 +183,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find expiring subscriptions: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn find_expired(&self) -> AppResult<Vec<Subscription>> {
@@ -191,7 +209,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find expired subscriptions: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn list(
@@ -247,7 +271,13 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
             .await
             .map_err(|e| AppError::database(format!("Failed to list Subscriptions: {}", e)))?;
 
-        let subscriptions: Vec<Subscription> = rows.into_iter().filter_map(|r| r.try_into().ok()).collect();
+        let subscriptions: Vec<Subscription> = rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow, skipping");
+                None
+            }
+        }).collect();
 
         // 获取总数
         let mut count_query = String::from("SELECT COUNT(*) FROM subscriptions WHERE 1=1");

@@ -40,7 +40,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find Tenant: {}", e)))?;
 
-        Ok(row.map(|r| r.try_into().ok()).flatten())
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow");
+                None
+            }
+        }))
     }
 
     async fn find_by_slug(&self, slug: &str) -> AppResult<Option<Tenant>> {
@@ -60,7 +66,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find Tenant by slug: {}", e)))?;
 
-        Ok(row.map(|r| r.try_into().ok()).flatten())
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow");
+                None
+            }
+        }))
     }
 
     async fn find_by_domain(&self, domain: &str) -> AppResult<Option<Tenant>> {
@@ -80,7 +92,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find Tenant by domain: {}", e)))?;
 
-        Ok(row.map(|r| r.try_into().ok()).flatten())
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow");
+                None
+            }
+        }))
     }
 
     async fn save(&self, tenant: &Tenant) -> AppResult<()> {
@@ -245,7 +263,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find tenants by status: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn find_by_region(
@@ -274,7 +298,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find tenants by region: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn find_children(&self, parent_id: &TenantId) -> AppResult<Vec<Tenant>> {
@@ -295,7 +325,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find child tenants: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn list(&self, limit: i64, offset: i64) -> AppResult<Vec<Tenant>> {
@@ -317,7 +353,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to list Tenants: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow, skipping");
+                None
+            }
+        }).collect())
     }
 
     async fn count(&self) -> AppResult<i64> {
@@ -361,7 +403,13 @@ impl TenantRepository for PostgresTenantRepository {
         .await
         .map_err(|e| AppError::database(format!("Failed to find tenants by ids: {}", e)))?;
 
-        Ok(rows.into_iter().filter_map(|r| r.try_into().ok()).collect())
+        Ok(rows.into_iter().filter_map(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow, skipping");
+                None
+            }
+        }).collect())
     }
 }
 

@@ -93,7 +93,7 @@ pub trait TenantCache: Send + Sync {
     async fn invalidate_quota(&self, tenant_id: &str, quota_key: &str) -> AppResult<()>;
 
     /// 使租户所有配额缓存失效
-    async fn invalidate_all_quotas(&self, tenant_id: &str) -> AppResult<()>;
+    async fn invalidate_all_quotas(&self, tenant_id: &str, quota_keys: &[String]) -> AppResult<()>;
 
     // ========== 特性开关缓存 ==========
 
@@ -234,11 +234,13 @@ impl TenantCache for RedisTenantCache {
         self.cache.delete(&key).await
     }
 
-    async fn invalidate_all_quotas(&self, _tenant_id: &str) -> AppResult<()> {
-        // 注意：CachePort 不支持模式删除，这里只能逐个删除已知的配额键
-        // 在实际使用中，应该在更新配额时记录配额键列表，或者使用支持模式删除的缓存实现
-        // 目前这个方法是一个空操作，依赖单个配额的 TTL 过期
-        tracing::warn!("invalidate_all_quotas is not fully implemented - relying on TTL expiration");
+    async fn invalidate_all_quotas(&self, tenant_id: &str, quota_keys: &[String]) -> AppResult<()> {
+        for key in quota_keys {
+            let cache_key = Self::quota_key(tenant_id, key);
+            if let Err(e) = self.cache.delete(&cache_key).await {
+                tracing::warn!(tenant_id = %tenant_id, quota_key = %key, error = %e, "Failed to invalidate quota cache");
+            }
+        }
         Ok(())
     }
 
@@ -348,7 +350,7 @@ impl TenantCache for NoOpTenantCache {
         Ok(())
     }
 
-    async fn invalidate_all_quotas(&self, _tenant_id: &str) -> AppResult<()> {
+    async fn invalidate_all_quotas(&self, _tenant_id: &str, _quota_keys: &[String]) -> AppResult<()> {
         Ok(())
     }
 
