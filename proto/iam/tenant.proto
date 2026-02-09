@@ -1,0 +1,415 @@
+syntax = "proto3";
+
+package cuba.iam.tenant;
+
+option go_package = "github.com/cuba-erp/api/iam/tenant";
+
+import "google/protobuf/timestamp.proto";
+
+// ========== 租户管理服务 ==========
+
+service TenantService {
+  // ========== 租户 CRUD ==========
+  
+  // 创建租户
+  rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse);
+  
+  // 获取租户
+  rpc GetTenant(GetTenantRequest) returns (GetTenantResponse);
+  
+  // 更新租户
+  rpc UpdateTenant(UpdateTenantRequest) returns (UpdateTenantResponse);
+  
+  // 删除租户
+  rpc DeleteTenant(DeleteTenantRequest) returns (DeleteTenantResponse);
+  
+  // 列表查询租户
+  rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);
+  
+  // ========== 租户生命周期 ==========
+  
+  // 激活租户
+  rpc ActivateTenant(ActivateTenantRequest) returns (ActivateTenantResponse);
+  
+  // 暂停租户
+  rpc SuspendTenant(SuspendTenantRequest) returns (SuspendTenantResponse);
+  
+  // 开始试用
+  rpc StartTrial(StartTrialRequest) returns (StartTrialResponse);
+  
+  // ========== 订阅管理 ==========
+  
+  // 创建订阅
+  rpc CreateSubscription(CreateSubscriptionRequest) returns (CreateSubscriptionResponse);
+  
+  // 获取订阅
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+  
+  // 升级订阅
+  rpc UpgradeSubscription(UpgradeSubscriptionRequest) returns (UpgradeSubscriptionResponse);
+  
+  // 降级订阅
+  rpc DowngradeSubscription(DowngradeSubscriptionRequest) returns (DowngradeSubscriptionResponse);
+  
+  // ========== 配额管理 ==========
+  
+  // 检查配额（高性能）
+  rpc CheckQuota(CheckQuotaRequest) returns (CheckQuotaResponse);
+  
+  // 更新配额使用量
+  rpc UpdateQuota(UpdateQuotaRequest) returns (UpdateQuotaResponse);
+  
+  // 获取配额详情
+  rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
+  
+  // 列表查询配额
+  rpc ListQuotas(ListQuotasRequest) returns (ListQuotasResponse);
+  
+  // ========== 特性开关 ==========
+  
+  // 检查特性是否启用（高性能）
+  rpc CheckFeatureEnabled(CheckFeatureEnabledRequest) returns (CheckFeatureEnabledResponse);
+  
+  // 获取特性开关
+  rpc GetFeatureFlag(GetFeatureFlagRequest) returns (GetFeatureFlagResponse);
+  
+  // 切换特性
+  rpc ToggleFeature(ToggleFeatureRequest) returns (ToggleFeatureResponse);
+  
+  // ========== 租户配置 ==========
+  
+  // 获取配置
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  
+  // 更新配置
+  rpc UpdateConfig(UpdateConfigRequest) returns (UpdateConfigResponse);
+  
+  // ========== 跨服务集成 ==========
+  
+  // 获取租户状态（高性能）
+  rpc GetTenantStatus(GetTenantStatusRequest) returns (GetTenantStatusResponse);
+  
+  // 批量查询租户状态
+  rpc BatchGetTenantStatus(BatchGetTenantStatusRequest) returns (BatchGetTenantStatusResponse);
+}
+
+// ========== 租户相关消息 ==========
+
+// 租户实体
+message Tenant {
+  string id = 1;                    // 租户 ID
+  string slug = 2;                  // URL 友好标识符
+  string domain = 3;                // 自定义域名
+  string name = 4;                  // 租户名称
+  string description = 5;           // 描述
+  string email = 6;                 // 联系邮箱
+  string phone = 7;                 // 联系电话
+  string parent_tenant_id = 8;      // 父租户 ID
+  int32 hierarchy_level = 9;        // 层级级别
+  string region_id = 10;            // 区域 ID
+  string isolation_level = 11;      // 隔离级别
+  string status = 12;               // 状态
+  google.protobuf.Timestamp trial_start_date = 13;  // 试用开始日期
+  google.protobuf.Timestamp trial_end_date = 14;    // 试用结束日期
+  AuditInfo audit_info = 90;        // 审计信息
+}
+
+// 订阅实体
+message Subscription {
+  string id = 1;                    // 订阅 ID
+  string tenant_id = 2;             // 租户 ID
+  string plan_id = 3;               // 计划 ID
+  string billing_cycle = 4;         // 计费周期
+  google.protobuf.Timestamp current_period_start = 5;  // 当前周期开始
+  google.protobuf.Timestamp current_period_end = 6;    // 当前周期结束
+  string stripe_customer_id = 7;    // Stripe 客户 ID
+  string status = 8;                // 状态
+  AuditInfo audit_info = 90;        // 审计信息
+}
+
+// 配额实体
+message TenantQuota {
+  string id = 1;                    // 配额 ID
+  string tenant_id = 2;             // 租户 ID
+  string quota_key = 3;             // 配额键
+  int64 limit_value = 4;            // 限制值
+  int64 current_usage = 5;          // 当前使用量
+  string reset_period = 6;          // 重置周期
+  google.protobuf.Timestamp last_reset_at = 7;  // 上次重置时间
+  AuditInfo audit_info = 90;        // 审计信息
+}
+
+// 特性开关实体
+message FeatureFlag {
+  string id = 1;                    // 特性 ID
+  string tenant_id = 2;             // 租户 ID
+  string feature_key = 3;           // 特性键
+  bool enabled = 4;                 // 是否启用
+  string config = 5;                // 配置（JSON）
+  AuditInfo audit_info = 90;        // 审计信息
+}
+
+// 租户配置实体
+message TenantConfig {
+  string id = 1;                    // 配置 ID
+  string tenant_id = 2;             // 租户 ID
+  string config_type = 3;           // 配置类型
+  string config_data = 4;           // 配置数据（JSON）
+  AuditInfo audit_info = 90;        // 审计信息
+}
+
+// 审计信息
+message AuditInfo {
+  google.protobuf.Timestamp created_at = 1;  // 创建时间
+  string created_by = 2;                      // 创建人
+  google.protobuf.Timestamp updated_at = 3;  // 更新时间
+  string updated_by = 4;                      // 更新人
+}
+
+// ========== 请求/响应消息 ==========
+
+// 创建租户
+message CreateTenantRequest {
+  string slug = 1;                  // URL 友好标识符
+  string name = 2;                  // 租户名称
+  string email = 3;                 // 联系邮箱
+  string region_id = 4;             // 区域 ID
+  string isolation_level = 5;       // 隔离级别
+  string parent_tenant_id = 6;      // 父租户 ID（可选）
+}
+
+message CreateTenantResponse {
+  string id = 1;                    // 租户 ID
+}
+
+// 获取租户
+message GetTenantRequest {
+  string id = 1;                    // 租户 ID
+}
+
+message GetTenantResponse {
+  Tenant tenant = 1;                // 租户详情
+}
+
+// 更新租户
+message UpdateTenantRequest {
+  string id = 1;                    // 租户 ID
+  string name = 2;                  // 租户名称
+  string description = 3;           // 描述
+  string phone = 4;                 // 联系电话
+}
+
+message UpdateTenantResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 删除租户
+message DeleteTenantRequest {
+  string id = 1;                    // 租户 ID
+}
+
+message DeleteTenantResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 列表查询租户
+message ListTenantsRequest {
+  string status = 1;                // 状态过滤
+  string region_id = 2;             // 区域过滤
+  int32 page_size = 100;            // 页大小
+  int32 page = 101;                 // 页码
+}
+
+message ListTenantsResponse {
+  repeated Tenant items = 1;        // 租户列表
+  int64 total_count = 2;            // 总数
+}
+
+// 激活租户
+message ActivateTenantRequest {
+  string id = 1;                    // 租户 ID
+}
+
+message ActivateTenantResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 暂停租户
+message SuspendTenantRequest {
+  string id = 1;                    // 租户 ID
+  string reason = 2;                // 暂停原因
+}
+
+message SuspendTenantResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 开始试用
+message StartTrialRequest {
+  string id = 1;                    // 租户 ID
+  int32 trial_days = 2;             // 试用天数
+}
+
+message StartTrialResponse {
+  bool success = 1;                 // 是否成功
+  google.protobuf.Timestamp trial_end_date = 2;  // 试用结束日期
+}
+
+// 创建订阅
+message CreateSubscriptionRequest {
+  string tenant_id = 1;             // 租户 ID
+  string plan_id = 2;               // 计划 ID
+  string billing_cycle = 3;         // 计费周期
+}
+
+message CreateSubscriptionResponse {
+  string id = 1;                    // 订阅 ID
+}
+
+// 获取订阅
+message GetSubscriptionRequest {
+  string tenant_id = 1;             // 租户 ID
+}
+
+message GetSubscriptionResponse {
+  Subscription subscription = 1;    // 订阅详情
+}
+
+// 升级订阅
+message UpgradeSubscriptionRequest {
+  string tenant_id = 1;             // 租户 ID
+  string new_plan_id = 2;           // 新计划 ID
+}
+
+message UpgradeSubscriptionResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 降级订阅
+message DowngradeSubscriptionRequest {
+  string tenant_id = 1;             // 租户 ID
+  string new_plan_id = 2;           // 新计划 ID
+}
+
+message DowngradeSubscriptionResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 检查配额
+message CheckQuotaRequest {
+  string tenant_id = 1;             // 租户 ID
+  string quota_key = 2;             // 配额键
+  int64 amount = 3;                 // 请求数量
+}
+
+message CheckQuotaResponse {
+  bool allowed = 1;                 // 是否允许
+  int64 limit = 2;                  // 限制值
+  int64 current_usage = 3;          // 当前使用量
+  int64 available = 4;              // 可用量
+}
+
+// 更新配额
+message UpdateQuotaRequest {
+  string tenant_id = 1;             // 租户 ID
+  string quota_key = 2;             // 配额键
+  int64 amount = 3;                 // 增量
+}
+
+message UpdateQuotaResponse {
+  bool success = 1;                 // 是否成功
+  int64 new_usage = 2;              // 新使用量
+}
+
+// 获取配额
+message GetQuotaRequest {
+  string tenant_id = 1;             // 租户 ID
+  string quota_key = 2;             // 配额键
+}
+
+message GetQuotaResponse {
+  TenantQuota quota = 1;            // 配额详情
+}
+
+// 列表查询配额
+message ListQuotasRequest {
+  string tenant_id = 1;             // 租户 ID
+}
+
+message ListQuotasResponse {
+  repeated TenantQuota items = 1;   // 配额列表
+}
+
+// 检查特性是否启用
+message CheckFeatureEnabledRequest {
+  string tenant_id = 1;             // 租户 ID
+  string feature_key = 2;           // 特性键
+}
+
+message CheckFeatureEnabledResponse {
+  bool enabled = 1;                 // 是否启用
+  string config = 2;                // 配置（JSON）
+}
+
+// 获取特性开关
+message GetFeatureFlagRequest {
+  string tenant_id = 1;             // 租户 ID
+  string feature_key = 2;           // 特性键
+}
+
+message GetFeatureFlagResponse {
+  FeatureFlag feature_flag = 1;     // 特性开关详情
+}
+
+// 切换特性
+message ToggleFeatureRequest {
+  string tenant_id = 1;             // 租户 ID
+  string feature_key = 2;           // 特性键
+  bool enabled = 3;                 // 是否启用
+}
+
+message ToggleFeatureResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 获取配置
+message GetConfigRequest {
+  string tenant_id = 1;             // 租户 ID
+  string config_type = 2;           // 配置类型
+}
+
+message GetConfigResponse {
+  TenantConfig config = 1;          // 配置详情
+}
+
+// 更新配置
+message UpdateConfigRequest {
+  string tenant_id = 1;             // 租户 ID
+  string config_type = 2;           // 配置类型
+  string config_data = 3;           // 配置数据（JSON）
+}
+
+message UpdateConfigResponse {
+  bool success = 1;                 // 是否成功
+}
+
+// 获取租户状态
+message GetTenantStatusRequest {
+  string tenant_id = 1;             // 租户 ID
+}
+
+message GetTenantStatusResponse {
+  string status = 1;                // 状态
+  string region_id = 2;             // 区域 ID
+  string isolation_level = 3;       // 隔离级别
+  bool can_access = 4;              // 是否可访问
+}
+
+// 批量获取租户状态
+message BatchGetTenantStatusRequest {
+  repeated string tenant_ids = 1;   // 租户 ID 列表
+}
+
+message BatchGetTenantStatusResponse {
+  map<string, GetTenantStatusResponse> statuses = 1;  // 租户状态映射
+}

@@ -16,6 +16,7 @@ adapter-postgres = { workspace = true }
 adapter-redis = { workspace = true }
 adapter-kafka = { workspace = true }
 adapter-clickhouse = { workspace = true }
+adapter-etcd = { workspace = true }
 
 # gRPC
 tonic = { workspace = true }

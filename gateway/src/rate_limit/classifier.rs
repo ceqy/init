@@ -13,10 +13,10 @@ pub struct EndpointClassifier;
 
 /// 认证接口路径正则表达式
 static AUTH_PATH_REGEX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^/(api/)?(auth|login|register|refresh|logout)(/|$)").unwrap());
+    Lazy::new(|| Regex::new(r"^/(api/)?(auth|login|register|refresh|logout)(/|$)").expect("Invalid AUTH_PATH_REGEX pattern"));
 
 /// 管理接口路径正则表达式
-static ADMIN_PATH_REGEX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^/(api/)?admin(/|$)").unwrap());
+static ADMIN_PATH_REGEX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^/(api/)?admin(/|$)").expect("Invalid ADMIN_PATH_REGEX pattern"));
 
 impl EndpointClassifier {
     pub fn new() -> Self {

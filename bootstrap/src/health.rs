@@ -76,7 +76,7 @@ impl ComponentHealth {
 
 /// 健康检查器
 pub struct HealthChecker {
-    infra: Arc<RwLock<Option<Infrastructure>>>,
+    infra: Arc<RwLock<Option<Arc<Infrastructure>>>>,
 }
 
 impl HealthChecker {
@@ -87,7 +87,7 @@ impl HealthChecker {
     }
 
     /// 设置基础设施引用
-    pub async fn set_infrastructure(&self, infra: Infrastructure) {
+    pub async fn set_infrastructure(&self, infra: Arc<Infrastructure>) {
         let mut guard = self.infra.write().await;
         *guard = Some(infra);
     }
@@ -134,6 +134,11 @@ impl HealthChecker {
             status.add_check(self.check_clickhouse(infra).await);
         }
 
+        // 检查 Etcd（如果配置了）
+        if infra.has_etcd() {
+            status.add_check(self.check_etcd(infra).await);
+        }
+
         status
     }
 
@@ -174,6 +179,14 @@ impl HealthChecker {
             }
         } else {
             ComponentHealth::unhealthy("clickhouse", "Not configured")
+        }
+    }
+
+    async fn check_etcd(&self, infra: &Infrastructure) -> ComponentHealth {
+        if infra.check_etcd_connection().await {
+            ComponentHealth::healthy("etcd")
+        } else {
+            ComponentHealth::unhealthy("etcd", "Connection failed")
         }
     }
 }
@@ -254,7 +267,7 @@ impl HealthServer {
     }
 
     /// 设置基础设施引用
-    pub async fn set_infrastructure(&self, infra: Infrastructure) {
+    pub async fn set_infrastructure(&self, infra: Arc<Infrastructure>) {
         self.checker.set_infrastructure(infra).await;
     }
 

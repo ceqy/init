@@ -9,12 +9,13 @@ use std::sync::Arc;
 use config::AppConfig;
 use errors::AppResult;
 use tonic::transport::Server;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::health::{HealthChecker, HealthServer};
 use crate::infrastructure::Infrastructure;
 use crate::metrics::{MetricsRecorder, PoolMetricsCollector};
 use crate::runtime::{init_runtime, shutdown_runtime, shutdown_signal};
+use crate::service_registry::ServiceRegistryManager;
 
 /// 服务启动器配置
 pub struct ServiceConfig {
@@ -95,26 +96,23 @@ where
     let metrics = Arc::new(MetricsRecorder::new());
 
     // 4. 创建基础设施（带重试）
-    let infra = Infrastructure::from_config(config.clone()).await?;
-    let infra_arc = Arc::new(infra);
+    // 创建共享实例用于 metrics 和健康检查
+    let shared_infra = Arc::new(Infrastructure::from_config(config.clone()).await?);
 
     // 5. 创建健康检查器
     let health_checker = Arc::new(HealthChecker::new());
 
-    // 6. 启动连接池 metrics 采集器
+    // 6. 启动连接池 metrics 采集器（共享 infra）
     let pool_collector = PoolMetricsCollector::default();
-    pool_collector.set_infrastructure(infra_arc.clone()).await;
+    pool_collector.set_infrastructure(shared_infra.clone()).await;
     let _metrics_handle = pool_collector.start();
 
     // 7. 计算健康检查端口（gRPC 端口 + 1000）
     let health_port = config.server.port + 1000;
 
-    // 8. 启动健康检查 HTTP 服务器
+    // 8. 启动健康检查 HTTP 服务器（共享 infra）
     let health_server = HealthServer::new(health_checker.clone(), metrics.clone(), health_port);
-
-    // 克隆 infra 用于健康检查（需要重新创建一个 Infrastructure）
-    let health_infra = Infrastructure::from_config(config.clone()).await?;
-    health_server.set_infrastructure(health_infra).await;
+    health_server.set_infrastructure(shared_infra.clone()).await;
 
     let health_handle = tokio::spawn(async move {
         if let Err(e) = health_server.serve().await {
@@ -122,23 +120,32 @@ where
         }
     });
 
-    // 9. 构建服务地址
+    // 9. 服务注册到 etcd
+    let mut registry_manager = ServiceRegistryManager::new();
+    if let Err(e) = registry_manager.register(&config).await {
+        warn!("Failed to register service: {}", e);
+    }
+
+    // 10. 构建服务地址
     let addr: SocketAddr = format!("{}:{}", config.server.host, config.server.port).parse()?;
 
-    // 10. 构建 gRPC 服务
-    // 从 Arc 中提取 Infrastructure（需要克隆内部数据）
+    // 11. 构建 gRPC 服务（独立实例，拥有自己的连接池）
     let infra_for_service = Infrastructure::from_config(config.clone()).await?;
     let service = service_builder(infra_for_service).await;
 
     info!(%addr, "gRPC server starting");
 
-    // 11. 启动服务器
+    // 12. 启动服务器
     Server::builder()
         .add_service(service)
         .serve_with_shutdown(addr, shutdown_signal())
         .await?;
 
-    // 12. 清理
+    // 13. 清理：注销服务
+    if let Err(e) = registry_manager.deregister().await {
+        warn!("Failed to deregister service: {}", e);
+    }
+
     health_handle.abort();
     shutdown_runtime(runtime_resources);
 
@@ -168,26 +175,23 @@ where
     let metrics = Arc::new(MetricsRecorder::new());
 
     // 4. 创建基础设施（带重试）
-    let infra = Infrastructure::from_config(config.clone()).await?;
-    let infra_arc = Arc::new(infra);
+    // 创建共享实例用于 metrics 和健康检查
+    let shared_infra = Arc::new(Infrastructure::from_config(config.clone()).await?);
 
     // 5. 创建健康检查器
     let health_checker = Arc::new(HealthChecker::new());
 
-    // 6. 启动连接池 metrics 采集器
+    // 6. 启动连接池 metrics 采集器（共享 infra）
     let pool_collector = PoolMetricsCollector::default();
-    pool_collector.set_infrastructure(infra_arc.clone()).await;
+    pool_collector.set_infrastructure(shared_infra.clone()).await;
     let _metrics_handle = pool_collector.start();
 
     // 7. 计算健康检查端口（gRPC 端口 + 1000）
     let health_port = config.server.port + 1000;
 
-    // 8. 启动健康检查 HTTP 服务器
+    // 8. 启动健康检查 HTTP 服务器（共享 infra）
     let health_server = HealthServer::new(health_checker.clone(), metrics.clone(), health_port);
-
-    // 克隆 infra 用于健康检查
-    let health_infra = Infrastructure::from_config(config.clone()).await?;
-    health_server.set_infrastructure(health_infra).await;
+    health_server.set_infrastructure(shared_infra.clone()).await;
 
     let health_handle = tokio::spawn(async move {
         if let Err(e) = health_server.serve().await {
@@ -195,17 +199,27 @@ where
         }
     });
 
-    // 9. 构建服务地址
+    // 9. 服务注册到 etcd
+    let mut registry_manager = ServiceRegistryManager::new();
+    if let Err(e) = registry_manager.register(&config).await {
+        warn!("Failed to register service: {}", e);
+    }
+
+    // 10. 构建服务地址
     let addr: SocketAddr = format!("{}:{}", config.server.host, config.server.port).parse()?;
 
     info!(%addr, "gRPC server starting");
 
-    // 10.让用户构建并启动服务器
+    // 11. 让用户构建并启动服务器（独立实例）
     let infra_for_service = Infrastructure::from_config(config.clone()).await?;
     let server = Server::builder();
     server_builder(infra_for_service, server).await?;
 
-    // 11. 清理
+    // 12. 清理：注销服务
+    if let Err(e) = registry_manager.deregister().await {
+        warn!("Failed to deregister service: {}", e);
+    }
+
     health_handle.abort();
     shutdown_runtime(runtime_resources);
 
@@ -252,8 +266,7 @@ where
     // 7. 启动健康检查 HTTP 服务器
     let health_port = config.server.port + 1000;
     let health_server = HealthServer::new(health_checker.clone(), metrics.clone(), health_port);
-    let health_infra = Infrastructure::from_config(config.clone()).await?;
-    health_server.set_infrastructure(health_infra).await;
+    health_server.set_infrastructure(infra_arc.clone()).await;
 
     let health_handle = tokio::spawn(async move {
         if let Err(e) = health_server.serve().await {
@@ -261,20 +274,30 @@ where
         }
     });
 
-    // 8. 构建服务地址
+    // 8. 服务注册到 etcd
+    let mut registry_manager = ServiceRegistryManager::new();
+    if let Err(e) = registry_manager.register(&config).await {
+        warn!("Failed to register service: {}", e);
+    }
+
+    // 9. 构建服务地址
     let addr: SocketAddr = format!("{}:{}", config.server.host, config.server.port).parse()?;
 
-    // 9. 构建 Router
+    // 10. 构建 Router
     let infra_for_service = Infrastructure::from_config(config.clone()).await?;
     let server = Server::builder();
     let router = server_builder(infra_for_service, server).await?;
 
     info!(%addr, "gRPC server starting");
 
-    // 10. 启动服务器
+    // 11. 启动服务器
     router.serve_with_shutdown(addr, shutdown_signal()).await?;
 
-    // 11. 清理
+    // 12. 清理：注销服务
+    if let Err(e) = registry_manager.deregister().await {
+        warn!("Failed to deregister service: {}", e);
+    }
+
     health_handle.abort();
     shutdown_runtime(runtime_resources);
 

@@ -20,19 +20,24 @@ pub enum ConfigError {
 
 /// 获取当前环境的 Vault 路径前缀
 /// 根据 APP_ENV 返回: dev, staging, 或 prod
-fn get_env_prefix() -> &'static str {
+fn get_env_prefix() -> Option<&'static str> {
     match std::env::var("APP_ENV").as_deref() {
-        Ok("production") | Ok("prod") => "prod",
-        Ok("staging") | Ok("stage") => "staging",
-        _ => "dev",
+        Ok("production") | Ok("prod") => Some("prod"),
+        Ok("staging") | Ok("stage") => Some("staging"),
+        Ok("development") | Ok("dev") => Some("dev"),
+        _ => None, // 本地开发通常不带前缀
     }
 }
 
 /// 构建带环境前缀的 Vault 路径
 /// 例如: "infra/database/postgresql" -> "secret/data/dev/infra/database/postgresql"
 fn build_env_path(base_path: &str) -> String {
-    let env_prefix = get_env_prefix();
-    format!("secret/data/{}/{}", env_prefix, base_path)
+    let mount_path = std::env::var("VAULT_MOUNT_PATH").unwrap_or_else(|_| "secret".to_string());
+    if let Some(prefix) = get_env_prefix() {
+        format!("{}/data/{}/{}", mount_path, prefix, base_path)
+    } else {
+        format!("{}/data/{}", mount_path, base_path)
+    }
 }
 
 /// 数据库配置
@@ -426,9 +431,9 @@ pub struct AppConfig {
     pub jwt: JwtConfig,
     pub server: ServerConfig,
     pub telemetry: TelemetryConfig,
-    pub email: EmailConfig,
-    pub password_reset: PasswordResetConfig,
-    pub webauthn: WebAuthnConfig,
+    pub email: Option<EmailConfig>,
+    pub password_reset: Option<PasswordResetConfig>,
+    pub webauthn: Option<WebAuthnConfig>,
     pub minio: Option<MinioConfig>,
     pub elasticsearch: Option<ElasticsearchConfig>,
     pub mq: Option<MqConfig>,
@@ -437,77 +442,176 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    /// 从配置文件和环境变量加载配置
+    /// 从配置文件或 Vault 加载配置
+    ///
+    /// 配置加载策略：
+    /// - 如果设置了 VAULT_ADDR + VAULT_ROLE_ID + VAULT_SECRET_ID，从 Vault 加载
+    /// - 否则从本地配置文件加载（适用于本地开发）
+    ///
+    /// 环境变量始终具有最高优先级，可覆盖任何配置源
     pub async fn load(config_dir: &str) -> Result<Self, ConfigError> {
-        let env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
-        let env_prefix = get_env_prefix();
-
-        // 1. 加载引导配置 (Vault 凭证)
-        let vault_role_id = std::env::var("VAULT_ROLE_ID").ok();
-        let vault_secret_id = std::env::var("VAULT_SECRET_ID").ok();
+        // 检查是否配置了 Vault 凭证
         let vault_addr = std::env::var("VAULT_ADDR").ok();
+        let role_id = std::env::var("VAULT_ROLE_ID").ok();
+        let secret_id = std::env::var("VAULT_SECRET_ID").ok();
 
-        let mut vault_secrets = serde_json::json!({});
-
-        if let (Some(role_id), Some(secret_id), Some(addr)) =
-            (vault_role_id, vault_secret_id, vault_addr)
+        // 如果 Vault 凭证完整，使用 Vault 模式
+        if let (Some(vault_addr), Some(role_id), Some(secret_id)) =
+            (vault_addr, role_id, secret_id)
         {
-            // 2. 准备拉取路径 - 使用环境感知的路径
-            // 路径格式: secret/data/{env}/infra/...
-            let mut paths = HashMap::new();
-
-            // 辅助函数：获取环境变量或使用默认的环境感知路径
-            let get_path = |env_var: &str, default_base: &str| -> String {
-                std::env::var(env_var).unwrap_or_else(|_| build_env_path(default_base))
-            };
-
-            // 核心服务
-            paths.insert("database", get_path("VAULT_DB_PATH", "infra/database/postgresql"));
-            paths.insert("redis", get_path("VAULT_REDIS_PATH", "infra/database/redis"));
-            paths.insert("etcd", get_path("VAULT_ETCD_PATH", "infra/database/etcd"));
-            paths.insert("clickhouse", get_path("VAULT_CLICKHOUSE_PATH", "infra/database/clickhouse"));
-
-            // 存储与搜索
-            paths.insert("minio", get_path("VAULT_MINIO_PATH", "infra/storage/minio"));
-            paths.insert("elasticsearch", get_path("VAULT_ES_PATH", "infra/database/elasticsearch"));
-
-            // 消息队列 (聚合)
-            paths.insert("mq.kafka", get_path("VAULT_KAFKA_PATH", "infra/mq/kafka"));
-            paths.insert("mq.rabbitmq", get_path("VAULT_RABBITMQ_PATH", "infra/mq/rabbitmq"));
-
-            // 监控 (聚合)
-            paths.insert("monitoring.grafana", get_path("VAULT_GRAFANA_PATH", "infra/monitoring/grafana"));
-            paths.insert("monitoring.prometheus", get_path("VAULT_PROMETHEUS_PATH", "infra/monitoring/prometheus"));
-            paths.insert("monitoring.alertmanager", get_path("VAULT_ALERTMANAGER_PATH", "infra/monitoring/alertmanager"));
-            paths.insert("monitoring.node_exporter", get_path("VAULT_NODE_EXPORTER_PATH", "infra/monitoring/node-exporter"));
-            paths.insert("monitoring.loki", get_path("VAULT_LOKI_PATH", "infra/monitoring/loki"));
-            paths.insert("monitoring.jaeger", get_path("VAULT_JAEGER_PATH", "infra/monitoring/jaeger"));
-            paths.insert("monitoring.promtail", get_path("VAULT_PROMTAIL_PATH", "infra/monitoring/promtail"));
-
-            // 系统服务 (聚合)
-            paths.insert("system.ssh", get_path("VAULT_SSH_PATH", "system/ssh"));
-            paths.insert("system.cockpit", get_path("VAULT_COCKPIT_PATH", "system/cockpit"));
-
-            eprintln!("Loading Vault secrets for environment: {}", env_prefix);
-
-            // 3. 执行 Vault 登录和拉取逻辑
-            vault_secrets = fetch_vault_secrets(&addr, &role_id, &secret_id, paths).await?;
+            return Self::load_from_vault(&vault_addr, &role_id, &secret_id).await;
         }
 
-        // 3. 合并所有配置源
-        let mut figment = Figment::new()
+        // 否则使用本地配置文件模式
+        eprintln!("Vault credentials not found, loading from local config files");
+        Self::load_from_files(config_dir).await
+    }
+
+    /// 从本地配置文件加载（本地开发模式）
+    async fn load_from_files(config_dir: &str) -> Result<Self, ConfigError> {
+        let app_env = std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string());
+
+        // 配置文件加载顺序：default.toml -> {env}.toml -> 环境变量
+        let figment = Figment::new()
             .merge(Toml::file(format!("{}/default.toml", config_dir)))
-            .merge(Toml::file(format!("{}/{}.toml", config_dir, env)))
+            .merge(Toml::file(format!("{}/{}.toml", config_dir, app_env)))
             .merge(Env::prefixed("").split("_"));
 
-        if !vault_secrets.is_null()
-            && vault_secrets
-                .as_object()
-                .map(|o| !o.is_empty())
-                .unwrap_or(false)
-        {
-            figment = figment.merge(Serialized::globals(vault_secrets));
-        }
+        let config: Self = figment.extract().map_err(Box::new)?;
+        eprintln!(
+            "Loaded config from files for environment: {}",
+            config.app_env
+        );
+        Ok(config)
+    }
+
+    /// 从 Vault 加载配置（生产模式）
+    async fn load_from_vault(
+        vault_addr: &str,
+        role_id: &str,
+        secret_id: &str,
+    ) -> Result<Self, ConfigError> {
+        let env_prefix = get_env_prefix();
+
+        // 2. 准备拉取路径 - 使用环境感知的路径
+        let mut paths = HashMap::new();
+
+        // 辅助函数：获取环境变量或使用默认的环境感知路径
+        let get_path = |env_var: &str, default_base: &str| -> String {
+            std::env::var(env_var).unwrap_or_else(|_| build_env_path(default_base))
+        };
+
+        // 顶级应用配置 (app_name, app_env)
+        paths.insert(
+            "",
+            get_path("VAULT_APP_PATH", "services/common/app"),
+        );
+
+        // 核心基础设施
+        paths.insert(
+            "database",
+            get_path("VAULT_DB_PATH", "infra/database/postgresql"),
+        );
+        paths.insert(
+            "redis",
+            get_path("VAULT_REDIS_PATH", "infra/database/redis"),
+        );
+        paths.insert("etcd", get_path("VAULT_ETCD_PATH", "infra/database/etcd"));
+        paths.insert(
+            "clickhouse",
+            get_path("VAULT_CLICKHOUSE_PATH", "infra/database/clickhouse"),
+        );
+
+        // 认证与安全
+        paths.insert("jwt", get_path("VAULT_JWT_PATH", "infra/auth/jwt"));
+
+        // 邮件服务
+        paths.insert("email", get_path("VAULT_EMAIL_PATH", "infra/email/smtp"));
+
+        // 服务共享配置
+        paths.insert(
+            "webauthn",
+            get_path("VAULT_WEBAUTHN_PATH", "services/common/webauthn"),
+        );
+        paths.insert(
+            "password_reset",
+            get_path(
+                "VAULT_PASSWORD_RESET_PATH",
+                "services/common/password_reset",
+            ),
+        );
+        paths.insert(
+            "telemetry",
+            get_path("VAULT_TELEMETRY_PATH", "services/common/telemetry"),
+        );
+        paths.insert(
+            "server",
+            get_path("VAULT_SERVER_PATH", "services/common/server"),
+        );
+
+        // 存储与搜索
+        paths.insert("minio", get_path("VAULT_MINIO_PATH", "infra/storage/minio"));
+        paths.insert(
+            "elasticsearch",
+            get_path("VAULT_ES_PATH", "infra/database/elasticsearch"),
+        );
+
+        // 消息队列 (聚合)
+        paths.insert("mq.kafka", get_path("VAULT_KAFKA_PATH", "infra/mq/kafka"));
+        paths.insert(
+            "mq.rabbitmq",
+            get_path("VAULT_RABBITMQ_PATH", "infra/mq/rabbitmq"),
+        );
+
+        // 监控 (聚合)
+        paths.insert(
+            "monitoring.grafana",
+            get_path("VAULT_GRAFANA_PATH", "infra/monitoring/grafana"),
+        );
+        paths.insert(
+            "monitoring.prometheus",
+            get_path("VAULT_PROMETHEUS_PATH", "infra/monitoring/prometheus"),
+        );
+        paths.insert(
+            "monitoring.alertmanager",
+            get_path("VAULT_ALERTMANAGER_PATH", "infra/monitoring/alertmanager"),
+        );
+        paths.insert(
+            "monitoring.node_exporter",
+            get_path("VAULT_NODE_EXPORTER_PATH", "infra/monitoring/node-exporter"),
+        );
+        paths.insert(
+            "monitoring.loki",
+            get_path("VAULT_LOKI_PATH", "infra/monitoring/loki"),
+        );
+        paths.insert(
+            "monitoring.jaeger",
+            get_path("VAULT_JAEGER_PATH", "infra/monitoring/jaeger"),
+        );
+        paths.insert(
+            "monitoring.promtail",
+            get_path("VAULT_PROMTAIL_PATH", "infra/monitoring/promtail"),
+        );
+
+        // 系统服务 (聚合)
+        paths.insert("system.ssh", get_path("VAULT_SSH_PATH", "system/ssh"));
+        paths.insert(
+            "system.cockpit",
+            get_path("VAULT_COCKPIT_PATH", "system/cockpit"),
+        );
+
+        eprintln!(
+            "Loading Vault secrets for environment: {}",
+            env_prefix.unwrap_or("local")
+        );
+
+        // 3. 从 Vault 加载配置
+        let vault_secrets = fetch_vault_secrets(&vault_addr, &role_id, &secret_id, paths).await?;
+
+        // 4. 合并配置源：Vault secrets + 环境变量覆盖
+        let figment = Figment::new()
+            .merge(Serialized::globals(vault_secrets))
+            .merge(Env::prefixed("").split("_"));
 
         let config: Self = figment.extract().map_err(Box::new)?;
 
@@ -534,8 +638,10 @@ async fn fetch_vault_secrets(
     use adapter_vault::{VaultClient, VaultConfigBuilder};
 
     // 创建 Vault 客户端
+    let mount_path = std::env::var("VAULT_MOUNT_PATH").unwrap_or_else(|_| "secret".to_string());
     let config = VaultConfigBuilder::new(addr)
         .with_approle(role_id.to_string(), secret_id.to_string())
+        .with_mount_path(mount_path)
         .build();
 
     let client = VaultClient::new(config)
@@ -549,9 +655,14 @@ async fn fetch_vault_secrets(
             continue;
         }
 
-        // 从路径中提取实际的 secret 路径 (secret/data/xxx -> xxx)
+        // 从路径中提取实际的 secret 路径 (例如: secret/data/xxx -> xxx)
+        let mount_path = std::env::var("VAULT_MOUNT_PATH").unwrap_or_else(|_| "secret".to_string());
+        let data_prefix = format!("{}/data/", mount_path);
+        let mount_prefix = format!("{}/", mount_path);
+
         let secret_path = path
-            .strip_prefix("secret/data/")
+            .strip_prefix(&data_prefix)
+            .or_else(|| path.strip_prefix(&mount_prefix))
             .unwrap_or(&path)
             .to_string();
 
@@ -566,8 +677,28 @@ async fn fetch_vault_secrets(
         };
 
         // 将数据合并到 root JSON 对象
+        // 空前缀表示顶级字段
+        if prefix.is_empty() {
+            let root_obj = root.as_object_mut().expect("root is always a JSON object");
+            for (key, val) in &secret_data {
+                let final_val = if let Ok(n) = val.parse::<i64>() {
+                    serde_json::json!(n)
+                } else if let Ok(f) = val.parse::<f64>() {
+                    serde_json::json!(f)
+                } else if val == "true" {
+                    serde_json::json!(true)
+                } else if val == "false" {
+                    serde_json::json!(false)
+                } else {
+                    serde_json::json!(val)
+                };
+                root_obj.insert(key.clone(), final_val);
+            }
+            continue;
+        }
+
         let parts: Vec<&str> = prefix.split('.').collect();
-        let mut current = root.as_object_mut().unwrap();
+        let mut current = root.as_object_mut().expect("root is always a JSON object");
 
         for (i, part) in parts.iter().enumerate() {
             if i == parts.len() - 1 {

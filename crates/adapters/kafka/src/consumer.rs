@@ -371,7 +371,7 @@ impl KafkaEventConsumer {
                             offset,
                             attempt = attempt + 1,
                             max_attempts = self.config.max_retries + 1,
-                            error = %last_error.as_ref().unwrap(),
+                            error = %last_error.as_ref().expect("last_error was just set"),
                             "Failed to process message, retrying"
                         );
                         let backoff = Duration::from_millis(100 * 2_u64.pow(attempt));
@@ -381,7 +381,7 @@ impl KafkaEventConsumer {
             }
         }
 
-        Err(last_error.unwrap())
+        Err(last_error.expect("loop only exits with error"))
     }
 
     /// 发送消息到 DLQ

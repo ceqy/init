@@ -9,6 +9,7 @@ use adapter_clickhouse::{
     BatchConfig, BatchWriter, ClickHouseConfig as ChAdapterConfig, ClickHousePool,
     CompressionMethod, ReplicaConfig,
 };
+use adapter_etcd::{EtcdClient, EtcdConfig as EtcdAdapterConfig};
 use adapter_kafka::{KafkaEventPublisher, KafkaProducerConfig};
 pub use adapter_postgres::PoolStatus;
 use adapter_postgres::{PostgresConfig, ReadWritePool, create_pool};
@@ -43,6 +44,8 @@ pub struct Infrastructure {
     kafka_producer: Option<Arc<KafkaEventPublisher>>,
     /// ClickHouse 连接池（可选）
     clickhouse_pool: Option<Arc<ClickHousePool>>,
+    /// Etcd 客户端（可选）
+    etcd_client: Option<Arc<tokio::sync::RwLock<EtcdClient>>>,
 }
 
 impl Infrastructure {
@@ -156,6 +159,34 @@ impl Infrastructure {
             None
         };
 
+        // 6. 创建 Etcd 客户端（可选）
+        let etcd_client = if let Some(etcd_config) = config.etcd.as_ref() {
+            let mut etcd_adapter_config =
+                EtcdAdapterConfig::from_endpoint(etcd_config.url.expose_secret().clone());
+
+            if let (Some(user), Some(pass)) = (&etcd_config.username, &etcd_config.password) {
+                etcd_adapter_config =
+                    etcd_adapter_config.with_auth(user.clone(), pass.expose_secret().clone());
+            }
+
+            match EtcdClient::new(etcd_adapter_config).await {
+                Ok(client) => {
+                    info!("Etcd client created");
+                    Some(Arc::new(tokio::sync::RwLock::new(client)))
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to create Etcd client: {}, continuing without Etcd",
+                        e
+                    );
+                    None
+                }
+            }
+        } else {
+            info!("Etcd not configured, skipping");
+            None
+        };
+
         Ok(Self {
             config,
             postgres_pool,
@@ -164,6 +195,7 @@ impl Infrastructure {
             token_service,
             kafka_producer,
             clickhouse_pool,
+            etcd_client,
         })
     }
 
@@ -286,6 +318,26 @@ impl Infrastructure {
     /// 检查 ClickHouse 是否可用
     pub fn has_clickhouse(&self) -> bool {
         self.clickhouse_pool.is_some()
+    }
+
+    /// 检查 Etcd 是否可用
+    pub fn has_etcd(&self) -> bool {
+        self.etcd_client.is_some()
+    }
+
+    /// 获取 Etcd 客户端（如果可用）
+    pub fn etcd_client(&self) -> Option<Arc<tokio::sync::RwLock<EtcdClient>>> {
+        self.etcd_client.clone()
+    }
+
+    /// 检查 Etcd 连接状态
+    pub async fn check_etcd_connection(&self) -> bool {
+        if let Some(client) = &self.etcd_client {
+            let mut guard = client.write().await;
+            adapter_etcd::check_connection(&mut guard).await
+        } else {
+            false
+        }
     }
 
     /// 获取 ClickHouse 连接池状态

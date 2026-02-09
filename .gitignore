@@ -24,6 +24,10 @@ vault-token
 .vault-token
 *.vault
 
+# Service config files - DO NOT COMMIT
+services/*/config/*.toml
+**/config/*.toml
+
 # Logs
 logs/
 *.log

@@ -35,7 +35,7 @@ impl ConfigCache {
     pub fn new(config: RateLimitConfig, ttl_secs: u64) -> Self {
         let expires_at = (std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .expect("System time before UNIX epoch")
             .as_secs())
             + ttl_secs;
 
@@ -45,7 +45,7 @@ impl ConfigCache {
     pub fn is_expired(&self) -> bool {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .expect("System time before UNIX epoch")
             .as_secs();
         now >= self.expires_at
     }

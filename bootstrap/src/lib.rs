@@ -9,6 +9,7 @@
 //! - 连接重试和断线重连
 //! - gRPC 拦截器
 //! - Graceful shutdown
+//! - 服务注册到 etcd
 //!
 //! # 使用方式
 //!
@@ -38,6 +39,13 @@
 //! - `GET /health` - 存活检查（liveness），始终返回 200
 //! - `GET /ready` - 就绪检查（readiness），检查所有依赖
 //! - `GET /metrics` - Prometheus 格式的 metrics
+//!
+//! # 服务注册
+//!
+//! 如果配置了 etcd，服务启动时会自动注册到 etcd：
+//! - 键格式: `/services/{service_name}/instances/{instance_id}`
+//! - 自动心跳续约
+//! - graceful shutdown 时自动注销
 
 mod health;
 mod infrastructure;
@@ -46,6 +54,7 @@ mod metrics;
 mod reflection;
 mod retry;
 mod runtime;
+mod service_registry;
 mod shutdown;
 mod starter;
 
@@ -58,5 +67,6 @@ pub use retry::*;
 pub use runtime::{
     init_runtime, shutdown_runtime, shutdown_signal, RuntimeConfig, RuntimeResources,
 };
+pub use service_registry::ServiceRegistryManager;
 pub use shutdown::*;
 pub use starter::{ServiceConfig, run, run_server, run_with_services};

@@ -3,25 +3,27 @@
 mod audit;
 mod auth;
 mod config;
+mod discovery;
 mod grpc;
 mod middleware;
 mod rate_limit;
 mod routing;
 mod security_headers;
+mod tenant;
 mod ws;
 
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
-use axum::{Router, http::HeaderValue, middleware as axum_middleware};
 use adapter_redis::create_connection_manager;
 use auth_core::TokenService;
-use telemetry::{
-    init_tracing, init_tracing_with_loki, init_tracing_with_otlp, shutdown_tracer, LokiConfig,
-    OtlpConfig, SdkTracerProvider,
-};
+use axum::{Router, http::HeaderValue, middleware as axum_middleware};
 use futures::StreamExt;
 use std::net::SocketAddr;
+use telemetry::{
+    LokiConfig, OtlpConfig, SdkTracerProvider, init_tracing, init_tracing_with_loki,
+    init_tracing_with_otlp, shutdown_tracer,
+};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
@@ -48,41 +50,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let otlp_enabled = config.otlp_endpoint.is_some();
     let loki_enabled = config.loki_endpoint.is_some();
 
-    let (tracer_provider, loki_task): (Option<SdkTracerProvider>, Option<tokio::task::JoinHandle<()>>) =
-        match (otlp_enabled, loki_enabled) {
-            // 只启用 OTLP
-            (true, false) => {
-                let otlp_config = OtlpConfig {
-                    endpoint: config.otlp_endpoint.clone().unwrap(),
-                    service_name: "gateway".to_string(),
-                };
-                (Some(init_tracing_with_otlp("info", &otlp_config)), None)
-            }
-            // 只启用 Loki
-            (false, true) => {
-                let loki_config = LokiConfig {
-                    endpoint: config.loki_endpoint.clone().unwrap(),
-                    service_name: "gateway".to_string(),
-                    environment: std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string()),
-                };
-                let task = init_tracing_with_loki("info", &loki_config);
-                (None, Some(task))
-            }
-            // 都不启用
-            (false, false) => {
-                init_tracing("info");
-                (None, None)
-            }
-            // 同时启用 - 优先使用 OTLP
-            (true, true) => {
-                let otlp_config = OtlpConfig {
-                    endpoint: config.otlp_endpoint.clone().unwrap(),
-                    service_name: "gateway".to_string(),
-                };
-                tracing::warn!("Both OTLP and Loki are enabled, using OTLP only");
-                (Some(init_tracing_with_otlp("info", &otlp_config)), None)
-            }
-        };
+    let (tracer_provider, loki_task): (
+        Option<SdkTracerProvider>,
+        Option<tokio::task::JoinHandle<()>>,
+    ) = match (otlp_enabled, loki_enabled) {
+        // 只启用 OTLP
+        (true, false) => {
+            let otlp_config = OtlpConfig {
+                endpoint: config.otlp_endpoint.clone().unwrap(),
+                service_name: "gateway".to_string(),
+            };
+            (Some(init_tracing_with_otlp("info", &otlp_config)), None)
+        }
+        // 只启用 Loki
+        (false, true) => {
+            let loki_config = LokiConfig {
+                endpoint: config.loki_endpoint.clone().unwrap(),
+                service_name: "gateway".to_string(),
+                environment: std::env::var("APP_ENV").unwrap_or_else(|_| "development".to_string()),
+            };
+            let task = init_tracing_with_loki("info", &loki_config);
+            (None, Some(task))
+        }
+        // 都不启用
+        (false, false) => {
+            init_tracing("info");
+            (None, None)
+        }
+        // 同时启用 - 优先使用 OTLP
+        (true, true) => {
+            let otlp_config = OtlpConfig {
+                endpoint: config.otlp_endpoint.clone().unwrap(),
+                service_name: "gateway".to_string(),
+            };
+            tracing::warn!("Both OTLP and Loki are enabled, using OTLP only");
+            (Some(init_tracing_with_otlp("info", &otlp_config)), None)
+        }
+    };
 
     info!(otlp_enabled, loki_enabled, "Gateway tracing initialized");
 
@@ -90,23 +94,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 注意：issuer 必须与 IAM 服务 (bootstrap/infrastructure.rs) 中的配置一致
     let token_service = TokenService::new(
         &config.jwt_secret,
-        3600,                   // access_token_expires_in: 1 小时
-        86400 * 7,              // refresh_token_expires_in: 7 天
+        3600,              // access_token_expires_in: 1 小时
+        86400 * 7,         // refresh_token_expires_in: 7 天
         "iam".to_string(), // issuer - 必须与 IAM 服务一致
         "api".to_string(), // audience
     );
 
+    // 初始化服务发现（如果配置了 etcd）
+    let mut service_discovery = discovery::ServiceDiscoveryManager::new();
+    if config.enable_service_discovery {
+        info!("Initializing service discovery with etcd endpoints: {:?}", config.etcd_endpoints);
+        if let Err(e) = service_discovery
+            .init(
+                config.etcd_endpoints.clone(),
+                vec![
+                    discovery::services::IAM_ACCESS,
+                    discovery::services::IAM_TENANT,
+                ],
+            )
+            .await
+        {
+            info!("Failed to initialize service discovery: {}, using static endpoints", e);
+        }
+    }
+
+    // 获取服务端点（优先使用服务发现，否则使用静态配置）
+    let iam_endpoint = if service_discovery.is_enabled() {
+        service_discovery
+            .get_endpoint(discovery::services::IAM_ACCESS)
+            .await
+            .unwrap_or_else(|| config.iam_endpoint.clone())
+    } else {
+        config.iam_endpoint.clone()
+    };
+
+    let tenant_endpoint = if service_discovery.is_enabled() {
+        service_discovery
+            .get_endpoint(discovery::services::IAM_TENANT)
+            .await
+            .unwrap_or_else(|| config.tenant_endpoint.clone())
+    } else {
+        config.tenant_endpoint.clone()
+    };
+
     // 初始化 gRPC 客户端
-    info!("Connecting to IAM service at {}", config.iam_endpoint);
-    let grpc_clients = grpc::GrpcClients::new(config.iam_endpoint.clone())
-        .await
-        .expect("Failed to connect to IAM service");
+    info!("Connecting to IAM service at {}", iam_endpoint);
+    info!("Connecting to Tenant service at {}", tenant_endpoint);
+    let grpc_clients =
+        grpc::GrpcClients::new_multi(iam_endpoint, tenant_endpoint)
+            .await?;
 
     // 初始化 Redis 连接管理器
     info!("Connecting to Redis at {}", config.redis_url);
-    let redis_conn = create_connection_manager(&config.redis_url)
-        .await
-        .expect("Failed to connect to Redis");
+    let redis_conn = create_connection_manager(&config.redis_url).await?;
 
     // 初始化限流中间件
     info!("Initializing rate limit middleware");
@@ -173,8 +213,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 启动服务器
     let addr: SocketAddr = format!("{}:{}", config.host, config.port)
-        .parse()
-        .expect("Invalid address");
+        .parse()?;
 
     info!(%addr, "Starting gateway");
 
@@ -214,6 +253,7 @@ fn create_app(state: AppState, config: &config::GatewayConfig) -> Router {
     let protected_routes = Router::new()
         .route("/api/auth/me", axum::routing::get(auth::get_current_user))
         .nest("/api/audit", audit::audit_routes())
+        .nest("/api", tenant::tenant_routes())
         .route(
             "/ws/events",
             axum::routing::get(ws::websocket_handler).with_state(ws_state),
@@ -302,6 +342,9 @@ mod tests {
         let grpc_clients = grpc::GrpcClients {
             auth: AuthServiceClient::new(channel.clone()),
             user: UserServiceClient::new(channel.clone()),
+            tenant: grpc::tenant::tenant_service_client::TenantServiceClient::new(
+                channel.clone(),
+            ),
             audit: AuditServiceClient::new(channel),
         };
 

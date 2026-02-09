@@ -102,7 +102,7 @@ impl RateLimiter {
     ) -> RateLimitResult {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .expect("System time before UNIX epoch")
             .as_secs();
 
         // 计算窗口起始时间
