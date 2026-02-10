@@ -145,7 +145,7 @@ impl CleanupTask {
                 .publish(TenantDomainEvent::Tenant(
                     crate::domain::events::TenantEvent::Suspended {
                         id: tenant.id.to_string(),
-                        slug: tenant.slug.clone(),
+                        slug: tenant.slug.to_string(),
                         reason: "Trial period expired".to_string(),
                         old_status: "Trial".to_string(),
                     },

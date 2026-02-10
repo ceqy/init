@@ -10,8 +10,13 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+use common::AuditInfo;
+use std::str::FromStr;
+
 use crate::domain::entities::*;
 use crate::domain::repositories::*;
+
+use crate::domain::value_objects::{Email, Slug, TenantDomain};
 
 /// 共享事务类型
 pub type SharedTx = Arc<Mutex<Option<Transaction<'static, Postgres>>>>;
@@ -43,12 +48,58 @@ define_tx_repo!(TxTenantAdminRepository);
 
 #[async_trait]
 impl TenantRepository for TxTenantRepository {
-    async fn find_by_id(&self, _id: &TenantId) -> AppResult<Option<Tenant>> {
-        unimplemented!("Use pool-based repository for reads")
+    async fn find_by_id(&self, id: &TenantId) -> AppResult<Option<Tenant>> {
+        let mut guard = self.tx.lock().await;
+        let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
+
+        let row = sqlx::query_as::<_, TenantRow>(
+            r#"SELECT id, slug, domain, name, description, email, phone,
+                   parent_tenant_id, hierarchy_level, region_id, isolation_level,
+                   status, trial_start_date, trial_end_date, encryption_key_id,
+                   ip_whitelist, password_policy, session_policy, metadata,
+                   created_at, created_by, updated_at, updated_by
+            FROM tenants WHERE id = $1"#,
+        )
+        .bind(id.0)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| AppError::database(format!("Failed to find Tenant: {}", e)))?;
+
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow");
+                None
+            }
+        }))
     }
-    async fn find_by_slug(&self, _slug: &str) -> AppResult<Option<Tenant>> {
-        unimplemented!("Use pool-based repository for reads")
+
+    async fn find_by_slug(&self, slug: &str) -> AppResult<Option<Tenant>> {
+        let mut guard = self.tx.lock().await;
+        let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
+
+        let row = sqlx::query_as::<_, TenantRow>(
+            r#"SELECT id, slug, domain, name, description, email, phone,
+                   parent_tenant_id, hierarchy_level, region_id, isolation_level,
+                   status, trial_start_date, trial_end_date, encryption_key_id,
+                   ip_whitelist, password_policy, session_policy, metadata,
+                   created_at, created_by, updated_at, updated_by
+            FROM tenants WHERE slug = $1"#,
+        )
+        .bind(slug)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| AppError::database(format!("Failed to find Tenant by slug: {}", e)))?;
+
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(t) => Some(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert TenantRow");
+                None
+            }
+        }))
     }
+
     async fn find_by_domain(&self, _domain: &str) -> AppResult<Option<Tenant>> {
         unimplemented!("Use pool-based repository for reads")
     }
@@ -71,8 +122,8 @@ impl TenantRepository for TxTenantRepository {
                 created_at, created_by, updated_at, updated_by
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)"#,
         )
-        .bind(tenant.id.0).bind(&tenant.slug).bind(&tenant.domain)
-        .bind(&tenant.name).bind(&tenant.description).bind(&tenant.email).bind(&tenant.phone)
+        .bind(tenant.id.0).bind(tenant.slug.as_ref()).bind(tenant.domain.as_ref().map(|d| d.as_ref()))
+        .bind(&tenant.name).bind(&tenant.description).bind(tenant.email.as_ref()).bind(&tenant.phone)
         .bind(tenant.parent_tenant_id.as_ref().map(|id| id.0))
         .bind(tenant.hierarchy_level as i32).bind(tenant.region_id)
         .bind(tenant.isolation_level.to_string()).bind(tenant.status.to_string())
@@ -103,8 +154,8 @@ impl TenantRepository for TxTenantRepository {
                 updated_at=$20, updated_by=$21
             WHERE id=$1"#,
         )
-        .bind(tenant.id.0).bind(&tenant.slug).bind(&tenant.domain)
-        .bind(&tenant.name).bind(&tenant.description).bind(&tenant.email).bind(&tenant.phone)
+        .bind(tenant.id.0).bind(tenant.slug.as_ref()).bind(tenant.domain.as_ref().map(|d| d.as_ref()))
+        .bind(&tenant.name).bind(&tenant.description).bind(tenant.email.as_ref()).bind(&tenant.phone)
         .bind(tenant.parent_tenant_id.as_ref().map(|id| id.0))
         .bind(tenant.hierarchy_level as i32).bind(tenant.region_id)
         .bind(tenant.isolation_level.to_string()).bind(tenant.status.to_string())
@@ -126,11 +177,32 @@ impl TenantRepository for TxTenantRepository {
         Ok(())
     }
 
-    async fn exists(&self, _id: &TenantId) -> AppResult<bool> {
-        unimplemented!("Use pool-based repository for reads")
+    async fn exists(&self, id: &TenantId) -> AppResult<bool> {
+        let mut guard = self.tx.lock().await;
+        let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
+
+        let result: (bool,) =
+            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM tenants WHERE id = $1)")
+                .bind(id.0)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| AppError::database(format!("Failed to check existence: {}", e)))?;
+
+        Ok(result.0)
     }
-    async fn slug_exists(&self, _slug: &str) -> AppResult<bool> {
-        unimplemented!("Use pool-based repository for reads")
+
+    async fn slug_exists(&self, slug: &str) -> AppResult<bool> {
+        let mut guard = self.tx.lock().await;
+        let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
+
+        let result: (bool,) =
+            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM tenants WHERE slug = $1)")
+                .bind(slug)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(|e| AppError::database(format!("Failed to check slug existence: {}", e)))?;
+
+        Ok(result.0)
     }
     async fn domain_exists(&self, _domain: &str) -> AppResult<bool> {
         unimplemented!("Use pool-based repository for reads")
@@ -164,8 +236,33 @@ impl SubscriptionRepository for TxSubscriptionRepository {
     async fn find_by_id(&self, _id: &SubscriptionId) -> AppResult<Option<Subscription>> {
         unimplemented!("Use pool-based repository for reads")
     }
-    async fn find_by_tenant_id(&self, _id: &TenantId) -> AppResult<Option<Subscription>> {
-        unimplemented!("Use pool-based repository for reads")
+    async fn find_by_tenant_id(&self, tenant_id: &TenantId) -> AppResult<Option<Subscription>> {
+        let mut guard = self.tx.lock().await;
+        let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
+
+        let row = sqlx::query_as::<_, SubscriptionRow>(
+            r#"SELECT id, tenant_id, plan, billing_cycle,
+                   current_period_start, current_period_end,
+                   stripe_customer_id, stripe_subscription_id,
+                   status, cancel_at_period_end, cancelled_at,
+                   created_at, created_by, updated_at, updated_by
+            FROM subscriptions
+            WHERE tenant_id = $1 AND status IN ('ACTIVE', 'TRIAL')
+            ORDER BY created_at DESC
+            LIMIT 1"#,
+        )
+        .bind(tenant_id.0)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| AppError::database(format!("Failed to find Subscription by tenant: {}", e)))?;
+
+        Ok(row.and_then(|r| match r.try_into() {
+            Ok(s) => Some(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to convert SubscriptionRow");
+                None
+            }
+        }))
     }
 
     async fn save(&self, sub: &Subscription) -> AppResult<()> {
@@ -522,5 +619,140 @@ impl TenantAdminRepository for TxTenantAdminRepository {
     }
     async fn list(&self, _t: Option<TenantId>, _u: Option<UserId>, _pg: i32, _ps: i32) -> AppResult<(Vec<TenantAdmin>, i64)> {
         unimplemented!("Use pool-based repository for reads")
+    }
+}
+
+// =============================================================================
+// Row types for query_as mapping
+// =============================================================================
+
+#[derive(sqlx::FromRow)]
+struct TenantRow {
+    id: Uuid,
+    slug: String,
+    domain: Option<String>,
+    name: String,
+    description: Option<String>,
+    email: String,
+    phone: Option<String>,
+    parent_tenant_id: Option<Uuid>,
+    hierarchy_level: i32,
+    region_id: Uuid,
+    isolation_level: String,
+    status: String,
+    trial_start_date: Option<chrono::DateTime<chrono::Utc>>,
+    trial_end_date: Option<chrono::DateTime<chrono::Utc>>,
+    encryption_key_id: Option<String>,
+    ip_whitelist: Vec<String>,
+    password_policy: serde_json::Value,
+    session_policy: serde_json::Value,
+    metadata: serde_json::Value,
+    created_at: chrono::DateTime<chrono::Utc>,
+    created_by: Option<Uuid>,
+    updated_at: chrono::DateTime<chrono::Utc>,
+    updated_by: Option<Uuid>,
+}
+
+impl TryFrom<TenantRow> for Tenant {
+    type Error = String;
+
+    fn try_from(row: TenantRow) -> Result<Self, Self::Error> {
+        let status = TenantStatus::from_str(&row.status)
+            .map_err(|e| format!("Invalid status: {}", e))?;
+        let isolation_level = IsolationLevel::from_str(&row.isolation_level)
+            .map_err(|e| format!("Invalid isolation level: {}", e))?;
+        let password_policy: PasswordPolicy = serde_json::from_value(row.password_policy)
+            .map_err(|e| format!("Invalid password policy: {}", e))?;
+        let session_policy: SessionPolicy = serde_json::from_value(row.session_policy)
+            .map_err(|e| format!("Invalid session policy: {}", e))?;
+
+        Ok(Self {
+            id: TenantId::from_uuid(row.id),
+            slug: Slug::new_unchecked(row.slug),
+            domain: row.domain.map(TenantDomain::new_unchecked),
+            name: row.name,
+            description: row.description,
+            email: Email::new_unchecked(row.email),
+            phone: row.phone,
+            parent_tenant_id: row.parent_tenant_id.map(TenantId::from_uuid),
+            hierarchy_level: row.hierarchy_level as u8,
+            region_id: row.region_id,
+            isolation_level,
+            status,
+            trial_start_date: row.trial_start_date,
+            trial_end_date: row.trial_end_date,
+            encryption_key_id: row.encryption_key_id,
+            ip_whitelist: row.ip_whitelist,
+            password_policy,
+            session_policy,
+            metadata: row.metadata,
+            audit_info: AuditInfo {
+                created_at: row.created_at,
+                created_by: row.created_by.map(common::UserId),
+                updated_at: row.updated_at,
+                updated_by: row.updated_by.map(common::UserId),
+            },
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct SubscriptionRow {
+    id: Uuid,
+    tenant_id: Uuid,
+    plan: String,
+    billing_cycle: String,
+    current_period_start: chrono::DateTime<chrono::Utc>,
+    current_period_end: chrono::DateTime<chrono::Utc>,
+    stripe_customer_id: Option<String>,
+    stripe_subscription_id: Option<String>,
+    status: String,
+    cancel_at_period_end: bool,
+    cancelled_at: Option<chrono::DateTime<chrono::Utc>>,
+    created_at: chrono::DateTime<chrono::Utc>,
+    created_by: Option<Uuid>,
+    updated_at: chrono::DateTime<chrono::Utc>,
+    updated_by: Option<Uuid>,
+}
+
+impl TryFrom<SubscriptionRow> for Subscription {
+    type Error = String;
+
+    fn try_from(row: SubscriptionRow) -> Result<Self, Self::Error> {
+        let plan_id = SubscriptionPlan::from_str(&row.plan)
+            .map_err(|e| format!("Invalid plan: {}", e))?;
+        let billing_cycle = match row.billing_cycle.as_str() {
+            "Monthly" => BillingCycle::Monthly,
+            "Yearly" => BillingCycle::Yearly,
+            _ => return Err(format!("Invalid billing cycle: {}", row.billing_cycle)),
+        };
+        let status = match row.status.as_str() {
+            "ACTIVE" => SubscriptionStatus::Active,
+            "PAST_DUE" => SubscriptionStatus::PastDue,
+            "CANCELED" | "CANCELLED" => SubscriptionStatus::Canceled,
+            "TRIAL" => SubscriptionStatus::Trial,
+            "EXPIRED" => SubscriptionStatus::Expired,
+            _ => return Err(format!("Invalid status: {}", row.status)),
+        };
+
+        Ok(Self {
+            id: SubscriptionId::from_uuid(row.id),
+            tenant_id: TenantId::from_uuid(row.tenant_id),
+            plan_id,
+            billing_cycle,
+            current_period_start: row.current_period_start,
+            current_period_end: row.current_period_end,
+            stripe_customer_id: row.stripe_customer_id,
+            stripe_subscription_id: row.stripe_subscription_id,
+            status,
+            cancel_at_period_end: row.cancel_at_period_end,
+            canceled_at: row.cancelled_at,
+            audit_info: AuditInfo {
+                created_at: row.created_at,
+                created_by: row.created_by.map(common::UserId),
+                updated_at: row.updated_at,
+                updated_by: row.updated_by.map(common::UserId),
+            },
+        })
     }
 }

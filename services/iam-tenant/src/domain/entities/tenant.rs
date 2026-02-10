@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::events::TenantEvent;
+use crate::domain::value_objects::{Email, Slug, TenantDomain};
 
 // ============================================================
 // 聚合根定义
@@ -18,13 +19,13 @@ use crate::domain::events::TenantEvent;
 pub struct Tenant {
     // 标识
     pub id: TenantId,
-    pub slug: String,
-    pub domain: Option<String>,
+    pub slug: Slug,
+    pub domain: Option<TenantDomain>,
 
     // 基本信息
     pub name: String,
     pub description: Option<String>,
-    pub email: String,
+    pub email: Email,
     pub phone: Option<String>,
 
     // 层级关系
@@ -71,11 +72,8 @@ impl Tenant {
         email: String,
         region_id: Uuid,
     ) -> Result<Self, TenantError> {
-        // 验证 slug
-        Self::validate_slug(&slug)?;
-
-        // 验证 email
-        Self::validate_email(&email)?;
+        let slug = Slug::new(slug)?;
+        let email = Email::new(email)?;
 
         let id = TenantId::new();
 
@@ -112,11 +110,8 @@ impl Tenant {
         isolation_level: IsolationLevel,
         parent_tenant_id: Option<TenantId>,
     ) -> Result<Self, TenantError> {
-        // 验证 slug
-        Self::validate_slug(&slug)?;
-
-        // 验证 email
-        Self::validate_email(&email)?;
+        let slug = Slug::new(slug)?;
+        let email = Email::new(email)?;
 
         let id = TenantId::new();
 
@@ -156,7 +151,7 @@ impl Tenant {
                 self.status = TenantStatus::Active;
                 Ok(TenantEvent::Activated {
                     id: self.id.to_string(),
-                    slug: self.slug.clone(),
+                    slug: self.slug.to_string(),
                     name: self.name.clone(),
                     old_status: old_status.to_string(),
                 })
@@ -184,7 +179,7 @@ impl Tenant {
 
         Ok(TenantEvent::TrialStarted {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
             trial_end_date: self.trial_end_date.unwrap().to_rfc3339(),
         })
     }
@@ -203,7 +198,7 @@ impl Tenant {
 
         Ok(TenantEvent::Suspended {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
             reason,
             old_status: old_status.to_string(),
         })
@@ -222,7 +217,7 @@ impl Tenant {
 
         Ok(TenantEvent::Resumed {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
         })
     }
 
@@ -239,7 +234,7 @@ impl Tenant {
 
         Ok(TenantEvent::PaymentOverdue {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
         })
     }
 
@@ -257,7 +252,7 @@ impl Tenant {
 
         Ok(TenantEvent::OffboardingStarted {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
             old_status: old_status.to_string(),
         })
     }
@@ -275,7 +270,7 @@ impl Tenant {
 
         Ok(TenantEvent::Archived {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
         })
     }
 
@@ -292,7 +287,7 @@ impl Tenant {
 
         Ok(TenantEvent::Deleted {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
         })
     }
 
@@ -324,47 +319,21 @@ impl Tenant {
 
         Ok(TenantEvent::Updated {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
         })
     }
 
     /// 设置自定义域名
     pub fn set_custom_domain(&mut self, domain: String) -> Result<TenantEvent, TenantError> {
-        // 验证域名格式: 至少有一个点，每段只含字母数字和连字符，不以连字符开头或结尾
-        if domain.is_empty() {
-            return Err(TenantError::Validation("Domain cannot be empty".to_string()));
-        }
+        let tenant_domain = TenantDomain::new(domain)?;
 
-        let labels: Vec<&str> = domain.split('.').collect();
-        if labels.len() < 2 {
-            return Err(TenantError::Validation("Domain must have at least two labels (e.g. example.com)".to_string()));
-        }
-
-        for label in &labels {
-            if label.is_empty() {
-                return Err(TenantError::Validation("Domain contains empty label".to_string()));
-            }
-            if label.starts_with('-') || label.ends_with('-') {
-                return Err(TenantError::Validation("Domain label cannot start or end with hyphen".to_string()));
-            }
-            if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                return Err(TenantError::Validation("Domain contains invalid characters".to_string()));
-            }
-        }
-
-        // TLD 不能是纯数字
-        if let Some(tld) = labels.last() {
-            if tld.chars().all(|c| c.is_ascii_digit()) {
-                return Err(TenantError::Validation("Domain TLD cannot be purely numeric".to_string()));
-            }
-        }
-
-        self.domain = Some(domain.clone());
+        let domain_str = tenant_domain.to_string();
+        self.domain = Some(tenant_domain);
 
         Ok(TenantEvent::DomainUpdated {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
-            domain,
+            slug: self.slug.to_string(),
+            domain: domain_str,
         })
     }
 
@@ -443,74 +412,10 @@ impl Tenant {
 
         Ok(TenantEvent::RegionMigrated {
             id: self.id.to_string(),
-            slug: self.slug.clone(),
+            slug: self.slug.to_string(),
             old_region_id: old_region_id.to_string(),
             new_region_id: new_region_id.to_string(),
         })
-    }
-
-    // ========================================================
-    // 验证方法
-    // ========================================================
-
-    fn validate_slug(slug: &str) -> Result<(), TenantError> {
-        if slug.is_empty() {
-            return Err(TenantError::Validation("Slug cannot be empty".to_string()));
-        }
-
-        if slug.len() < 3 || slug.len() > 100 {
-            return Err(TenantError::Validation(
-                "Slug must be between 3 and 100 characters".to_string(),
-            ));
-        }
-
-        // Slug 只能包含小写字母、数字和连字符
-        if !slug
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
-            return Err(TenantError::Validation(
-                "Slug can only contain lowercase letters, numbers, and hyphens".to_string(),
-            ));
-        }
-
-        // 不能以连字符开头或结尾
-        if slug.starts_with('-') || slug.ends_with('-') {
-            return Err(TenantError::Validation(
-                "Slug cannot start or end with a hyphen".to_string(),
-            ));
-        }
-
-        Ok(())
-    }
-
-    fn validate_email(email: &str) -> Result<(), TenantError> {
-        if email.is_empty() {
-            return Err(TenantError::Validation("Email cannot be empty".to_string()));
-        }
-
-        // 基本格式: local@domain.tld
-        let parts: Vec<&str> = email.splitn(2, '@').collect();
-        if parts.len() != 2 {
-            return Err(TenantError::Validation("Invalid email format: missing @".to_string()));
-        }
-
-        let (local, domain) = (parts[0], parts[1]);
-
-        if local.is_empty() {
-            return Err(TenantError::Validation("Invalid email format: empty local part".to_string()));
-        }
-
-        if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
-            return Err(TenantError::Validation("Invalid email format: invalid domain".to_string()));
-        }
-
-        // 域名部分只允许字母、数字、连字符和点
-        if !domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
-            return Err(TenantError::Validation("Invalid email format: domain contains invalid characters".to_string()));
-        }
-
-        Ok(())
     }
 
     // ========================================================
@@ -792,17 +697,18 @@ mod tests {
         assert!(result.is_ok());
         let tenant = result.unwrap();
         assert_eq!(tenant.status, TenantStatus::PendingVerification);
-        assert_eq!(tenant.slug, "acme-corp");
+        assert_eq!(tenant.slug.as_ref(), "acme-corp");
         assert_eq!(tenant.hierarchy_level, 0);
     }
 
     #[test]
     fn test_validate_slug() {
-        assert!(Tenant::validate_slug("valid-slug-123").is_ok());
-        assert!(Tenant::validate_slug("ab").is_err()); // Too short
-        assert!(Tenant::validate_slug("Invalid-Slug").is_err()); // Uppercase
-        assert!(Tenant::validate_slug("-invalid").is_err()); // Starts with hyphen
-        assert!(Tenant::validate_slug("invalid-").is_err()); // Ends with hyphen
+        use crate::domain::value_objects::Slug;
+        assert!(Slug::new("valid-slug-123".to_string()).is_ok());
+        assert!(Slug::new("ab".to_string()).is_err()); // Too short
+        assert!(Slug::new("Invalid-Slug".to_string()).is_err()); // Uppercase
+        assert!(Slug::new("-invalid".to_string()).is_err()); // Starts with hyphen
+        assert!(Slug::new("invalid-".to_string()).is_err()); // Ends with hyphen
     }
 
     #[test]

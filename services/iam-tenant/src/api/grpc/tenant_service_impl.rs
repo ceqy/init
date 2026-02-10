@@ -58,6 +58,7 @@ use crate::domain::repositories::*;
 use crate::infrastructure::cache::{
     CachedFeatureFlag, CachedQuota, CachedTenantStatus, TenantCache,
 };
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 use crate::infrastructure::singleflight::Singleflight;
 
@@ -77,6 +78,8 @@ pub struct TenantServiceImpl {
     token_service: Arc<TokenService>,
     tenant_cache: Arc<dyn TenantCache>,
     event_publisher: Arc<dyn EventPublisher>,
+    // Unit of Work
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
     // Singleflight — 缓存击穿防护
     sf_tenant_status: Arc<Singleflight<CachedTenantStatus>>,
     sf_quota: Arc<Singleflight<CachedQuota>>,
@@ -94,6 +97,7 @@ impl TenantServiceImpl {
         token_service: Arc<TokenService>,
         tenant_cache: Arc<dyn TenantCache>,
         event_publisher: Arc<dyn EventPublisher>,
+        uow_factory: Arc<dyn UnitOfWorkFactory>,
     ) -> Self {
         Self {
             tenant_repo,
@@ -105,6 +109,7 @@ impl TenantServiceImpl {
             token_service,
             tenant_cache,
             event_publisher,
+            uow_factory,
             sf_tenant_status: Arc::new(Singleflight::new()),
             sf_quota: Arc::new(Singleflight::new()),
             sf_feature_flag: Arc::new(Singleflight::new()),
@@ -189,7 +194,7 @@ impl TenantService for TenantServiceImpl {
             },
         };
 
-        let handler = CreateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = CreateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         let result = handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to create tenant: {}", e))
         })?;
@@ -258,7 +263,7 @@ impl TenantService for TenantServiceImpl {
             phone: Some(req.phone),
         };
 
-        let handler = UpdateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = UpdateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to update tenant: {}", e))
         })?;
@@ -277,7 +282,7 @@ impl TenantService for TenantServiceImpl {
         
         let command = DeleteTenantCommand { id: req.id };
 
-        let handler = DeleteTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = DeleteTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to delete tenant: {}", e))
         })?;
@@ -355,7 +360,7 @@ impl TenantService for TenantServiceImpl {
         
         let command = ActivateTenantCommand { id: req.id };
 
-        let handler = ActivateTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = ActivateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to activate tenant: {}", e))
         })?;
@@ -377,7 +382,7 @@ impl TenantService for TenantServiceImpl {
             reason: Some(req.reason),
         };
 
-        let handler = SuspendTenantHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = SuspendTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to suspend tenant: {}", e))
         })?;
@@ -399,7 +404,7 @@ impl TenantService for TenantServiceImpl {
             trial_days: req.trial_days as u32,
         };
 
-        let handler = StartTrialHandler::new(self.tenant_repo.clone(), self.event_publisher.clone());
+        let handler = StartTrialHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         let result = handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to start trial: {}", e))
         })?;
@@ -429,8 +434,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = CreateSubscriptionHandler::new(
-            self.subscription_repo.clone(),
-            self.tenant_repo.clone(),
+            self.uow_factory.clone(),
         );
         let result = handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to create subscription: {}", e))

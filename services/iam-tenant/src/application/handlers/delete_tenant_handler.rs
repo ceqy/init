@@ -7,22 +7,22 @@ use uuid::Uuid;
 use crate::application::commands::{DeleteTenantCommand, DeleteTenantResponse};
 use crate::domain::entities::TenantId;
 use crate::domain::events::TenantEvent;
-use crate::domain::repositories::TenantRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 删除租户命令处理器
 pub struct DeleteTenantHandler {
-    tenant_repo: Arc<dyn TenantRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
 impl DeleteTenantHandler {
     pub fn new(
-        tenant_repo: Arc<dyn TenantRepository>,
+        uow_factory: Arc<dyn UnitOfWorkFactory>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         Self {
-            tenant_repo,
+            uow_factory,
             event_publisher,
         }
     }
@@ -36,20 +36,26 @@ impl DeleteTenantHandler {
                 .map_err(|e| AppError::validation(format!("Invalid tenant ID: {}", e)))?,
         );
 
-        // 2. 获取租户信息用于事件
-        let tenant = self
-            .tenant_repo
+        // 2. 开始事务
+        let uow = self.uow_factory.begin().await?;
+
+        // 3. 获取租户信息用于事件
+        let tenant = uow
+            .tenants()
             .find_by_id(&tenant_id)
             .await?
             .ok_or_else(|| AppError::not_found("Tenant not found"))?;
 
-        // 3. 删除租户
-        self.tenant_repo.delete(&tenant_id).await?;
+        // 4. 删除租户
+        uow.tenants().delete(&tenant_id).await?;
 
-        // 4. 发布事件
+        // 5. 提交事务
+        uow.commit().await?;
+
+        // 6. 事务提交后发布事件
         let event = TenantEvent::Deleted {
             id: tenant.id.to_string(),
-            slug: tenant.slug,
+            slug: tenant.slug.to_string(),
         };
         self.event_publisher.publish(event.into()).await;
 

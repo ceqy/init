@@ -133,6 +133,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let admin_repo: Arc<dyn TenantAdminRepository> =
             Arc::new(PostgresTenantAdminRepository::new(pool.clone()));
 
+        // 组装 Unit of Work 工厂
+        let uow_factory: Arc<dyn domain::unit_of_work::UnitOfWorkFactory> =
+            Arc::new(PostgresUnitOfWorkFactory::new(pool.clone()));
+
         // 组装 EventStoreRepository（审计查询用）
         let _event_store_repo: Arc<dyn EventStoreRepository> =
             Arc::new(PostgresEventStoreRepository::new(pool.clone()));
@@ -194,6 +198,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             token_service,
             tenant_cache,
             event_publisher,
+            uow_factory,
         );
 
         // 构建 gRPC 反射服务

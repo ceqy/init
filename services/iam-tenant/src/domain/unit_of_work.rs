@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Unit of Work 模式
 //!
 //! 提供跨多个 Repository 的事务协调能力，确保操作的原子性。
@@ -27,6 +26,7 @@ use crate::domain::repositories::{
 /// // 提交事务
 /// uow.commit().await?;
 /// ```
+#[allow(dead_code)]
 #[async_trait]
 pub trait UnitOfWork: Send + Sync {
     /// 获取租户 Repository

@@ -9,6 +9,7 @@ use crate::domain::entities::{
     IsolationLevel, PasswordPolicy, SessionPolicy, Tenant, TenantId, TenantStatus,
 };
 use crate::domain::repositories::TenantRepository;
+use crate::domain::value_objects::{Email, Slug, TenantDomain};
 
 /// PostgreSQL Tenant 仓储实现
 pub struct PostgresTenantRepository {
@@ -120,11 +121,11 @@ impl TenantRepository for PostgresTenantRepository {
             "#,
         )
         .bind(tenant.id.0)
-        .bind(&tenant.slug)
-        .bind(&tenant.domain)
+        .bind(tenant.slug.as_ref())
+        .bind(tenant.domain.as_ref().map(|d| d.as_ref()))
         .bind(&tenant.name)
         .bind(&tenant.description)
-        .bind(&tenant.email)
+        .bind(tenant.email.as_ref())
         .bind(&tenant.phone)
         .bind(tenant.parent_tenant_id.as_ref().map(|id| id.0))
         .bind(tenant.hierarchy_level as i32)
@@ -167,11 +168,11 @@ impl TenantRepository for PostgresTenantRepository {
             "#,
         )
         .bind(tenant.id.0)
-        .bind(&tenant.slug)
-        .bind(&tenant.domain)
+        .bind(tenant.slug.as_ref())
+        .bind(tenant.domain.as_ref().map(|d| d.as_ref()))
         .bind(&tenant.name)
         .bind(&tenant.description)
-        .bind(&tenant.email)
+        .bind(tenant.email.as_ref())
         .bind(&tenant.phone)
         .bind(tenant.parent_tenant_id.as_ref().map(|id| id.0))
         .bind(tenant.hierarchy_level as i32)
@@ -456,11 +457,11 @@ impl TryFrom<TenantRow> for Tenant {
 
         Ok(Self {
             id: TenantId::from_uuid(row.id),
-            slug: row.slug,
-            domain: row.domain,
+            slug: Slug::new_unchecked(row.slug),
+            domain: row.domain.map(TenantDomain::new_unchecked),
             name: row.name,
             description: row.description,
-            email: row.email,
+            email: Email::new_unchecked(row.email),
             phone: row.phone,
             parent_tenant_id: row.parent_tenant_id.map(TenantId::from_uuid),
             hierarchy_level: row.hierarchy_level as u8,
