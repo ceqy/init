@@ -30,7 +30,6 @@ pub struct FeatureFlag {
     pub audit_info: AuditInfo,
 }
 
-#[allow(dead_code)]
 impl FeatureFlag {
     // ========================================================
     // 工厂方法

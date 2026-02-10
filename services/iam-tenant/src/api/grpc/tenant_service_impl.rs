@@ -59,7 +59,9 @@ use crate::infrastructure::cache::{
     CachedFeatureFlag, CachedQuota, CachedTenantStatus, TenantCache,
 };
 use crate::domain::unit_of_work::UnitOfWorkFactory;
+use crate::domain::services::lock::LockService;
 use crate::infrastructure::events::EventPublisher;
+use crate::infrastructure::events::EventStoreRepository;
 use crate::infrastructure::singleflight::Singleflight;
 
 use super::conversions::{to_audit_info, to_timestamp, to_timestamp_opt};
@@ -78,6 +80,10 @@ pub struct TenantServiceImpl {
     token_service: Arc<TokenService>,
     tenant_cache: Arc<dyn TenantCache>,
     event_publisher: Arc<dyn EventPublisher>,
+    #[allow(dead_code)] // 已注入，Handler 尚未使用
+    lock_service: Option<Arc<dyn LockService>>,
+    #[allow(dead_code)] // 已注入，审计查询端点尚未实现
+    event_store_repo: Arc<dyn EventStoreRepository>,
     // Unit of Work
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     // Singleflight — 缓存击穿防护
@@ -98,6 +104,8 @@ impl TenantServiceImpl {
         token_service: Arc<TokenService>,
         tenant_cache: Arc<dyn TenantCache>,
         event_publisher: Arc<dyn EventPublisher>,
+        lock_service: Option<Arc<dyn LockService>>,
+        event_store_repo: Arc<dyn EventStoreRepository>,
         uow_factory: Arc<dyn UnitOfWorkFactory>,
     ) -> Self {
         Self {
@@ -110,6 +118,8 @@ impl TenantServiceImpl {
             token_service,
             tenant_cache,
             event_publisher,
+            lock_service,
+            event_store_repo,
             uow_factory,
             sf_tenant_status: Arc::new(Singleflight::new()),
             sf_quota: Arc::new(Singleflight::new()),

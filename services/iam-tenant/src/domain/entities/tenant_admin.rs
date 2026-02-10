@@ -34,7 +34,6 @@ pub struct TenantAdmin {
     pub audit_info: AuditInfo,
 }
 
-#[allow(dead_code)]
 impl TenantAdmin {
     // ========================================================
     // 工厂方法
@@ -244,7 +243,6 @@ impl<'r> sqlx::Decode<'r, sqlx::Postgres> for AdminRole {
 // ============================================================
 
 #[derive(Debug, thiserror::Error)]
-#[allow(dead_code)]
 pub enum TenantAdminError {
     #[error("Not an owner")]
     NotOwner,

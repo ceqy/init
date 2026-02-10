@@ -4,7 +4,6 @@ use errors::AppResult;
 use crate::domain::entities::{TenantId, TenantQuota, TenantQuotaId};
 
 /// TenantQuota 仓储接口
-#[allow(dead_code)]
 #[async_trait]
 pub trait TenantQuotaRepository: Send + Sync {
     /// 根据 ID 查找配额

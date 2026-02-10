@@ -4,7 +4,6 @@ use errors::AppResult;
 use crate::domain::entities::{FeatureFlag, FeatureFlagId, TenantId};
 
 /// FeatureFlag 仓储接口
-#[allow(dead_code)]
 #[async_trait]
 pub trait FeatureFlagRepository: Send + Sync {
     /// 根据 ID 查找功能开关

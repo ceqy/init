@@ -33,7 +33,6 @@ pub struct TenantQuota {
     pub audit_info: AuditInfo,
 }
 
-#[allow(dead_code)]
 impl TenantQuota {
     // ========================================================
     // 工厂方法

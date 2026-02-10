@@ -41,7 +41,6 @@ impl UnitOfWorkFactory for PostgresUnitOfWorkFactory {
 // Unit of Work
 // =============================================================================
 
-#[allow(dead_code)]
 pub struct PostgresUnitOfWork {
     tx: SharedTx,
     tenant_repo: TxTenantRepository,

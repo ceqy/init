@@ -138,7 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(PostgresUnitOfWorkFactory::new(pool.clone()));
 
         // 组装 EventStoreRepository（审计查询用）
-        let _event_store_repo: Arc<dyn EventStoreRepository> =
+        let event_store_repo: Arc<dyn EventStoreRepository> =
             Arc::new(PostgresEventStoreRepository::new(pool.clone()));
 
         // 组装 CleanupTask 并启动
@@ -154,7 +154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         info!("Periodic cleanup task started");
 
         // 组装 LockService (Etcd)
-        let _lock_service: Option<Arc<dyn domain::services::lock::LockService>> =
+        let lock_service: Option<Arc<dyn domain::services::lock::LockService>> =
             if let Some(etcd_config) = &infra.config().etcd {
                 use secrecy::ExposeSecret;
                 let endpoints = vec![format!("{}:{}", etcd_config.host, etcd_config.port)];
@@ -198,6 +198,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             token_service,
             tenant_cache,
             event_publisher,
+            lock_service,
+            event_store_repo,
             uow_factory,
         );
 

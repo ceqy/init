@@ -7,7 +7,6 @@ use uuid::Uuid;
 use crate::domain::entities::{Tenant, TenantId, TenantStatus};
 
 /// 租户仓储接口
-#[allow(dead_code)]
 #[async_trait]
 pub trait TenantRepository: Send + Sync {
     /// 根据 ID 查找租户

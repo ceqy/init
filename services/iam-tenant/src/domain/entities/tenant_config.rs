@@ -27,7 +27,6 @@ pub struct TenantConfig {
     pub audit_info: AuditInfo,
 }
 
-#[allow(dead_code)]
 impl TenantConfig {
     // ========================================================
     // 工厂方法

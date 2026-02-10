@@ -59,7 +59,6 @@ pub struct CachedFeatureFlag {
 }
 
 /// 租户缓存 trait
-#[allow(dead_code)]
 #[async_trait]
 pub trait TenantCache: Send + Sync {
     // ========== 租户状态缓存 ==========
@@ -139,7 +138,6 @@ pub struct RedisTenantCache {
     cache: Arc<dyn CachePort>,
 }
 
-#[allow(dead_code)]
 impl RedisTenantCache {
     pub fn new(cache: Arc<dyn CachePort>) -> Self {
         Self { cache }

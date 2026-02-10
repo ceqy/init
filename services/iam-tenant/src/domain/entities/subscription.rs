@@ -43,7 +43,6 @@ pub struct Subscription {
     pub audit_info: AuditInfo,
 }
 
-#[allow(dead_code)]
 impl Subscription {
     // ========================================================
     // 工厂方法

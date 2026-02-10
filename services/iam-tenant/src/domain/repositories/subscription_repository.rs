@@ -4,7 +4,6 @@ use errors::AppResult;
 use crate::domain::entities::{Subscription, SubscriptionId, TenantId};
 
 /// Subscription 仓储接口
-#[allow(dead_code)]
 #[async_trait]
 pub trait SubscriptionRepository: Send + Sync {
     /// 根据 ID 查找订阅

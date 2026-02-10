@@ -4,7 +4,6 @@ use errors::AppResult;
 use crate::domain::entities::{TenantConfig, TenantConfigId, TenantId};
 
 /// TenantConfig 仓储接口
-#[allow(dead_code)]
 #[async_trait]
 pub trait TenantConfigRepository: Send + Sync {
     /// 根据 ID 查找配置

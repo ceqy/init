@@ -26,7 +26,6 @@ use crate::domain::repositories::{
 /// // 提交事务
 /// uow.commit().await?;
 /// ```
-#[allow(dead_code)]
 #[async_trait]
 pub trait UnitOfWork: Send + Sync {
     /// 获取租户 Repository
