@@ -387,4 +387,83 @@ mod tests {
         assert_eq!(quota.current_usage, 0);
         assert!(quota.last_reset_at.is_some());
     }
+
+    #[test]
+    fn test_update_limit() {
+        let mut quota = TenantQuota::new(
+            TenantId::new(),
+            "max_users".to_string(),
+            100,
+            None,
+        )
+        .unwrap();
+
+        let event = quota.update_limit(200).unwrap();
+        assert_eq!(quota.limit_value, 200);
+        match event {
+            QuotaEvent::LimitUpdated { old_limit, new_limit, .. } => {
+                assert_eq!(old_limit, 100);
+                assert_eq!(new_limit, 200);
+            }
+            _ => panic!("Expected LimitUpdated event"),
+        }
+    }
+
+    #[test]
+    fn test_update_limit_negative_fails() {
+        let mut quota = TenantQuota::new(
+            TenantId::new(),
+            "max_users".to_string(),
+            100,
+            None,
+        )
+        .unwrap();
+
+        assert!(quota.update_limit(-1).is_err());
+    }
+
+    #[test]
+    fn test_should_reset_no_period() {
+        let quota = TenantQuota::new(
+            TenantId::new(),
+            "max_users".to_string(),
+            100,
+            None,
+        )
+        .unwrap();
+
+        // No reset period → should not reset
+        assert!(!quota.should_reset());
+    }
+
+    #[test]
+    fn test_should_reset_never_reset_before() {
+        let quota = TenantQuota::new(
+            TenantId::new(),
+            "max_users".to_string(),
+            100,
+            Some(ResetPeriod::Daily),
+        )
+        .unwrap();
+
+        // Has period but never reset → should reset
+        assert!(quota.should_reset());
+    }
+
+    #[test]
+    fn test_should_reset_after_reset() {
+        let mut quota = TenantQuota::new(
+            TenantId::new(),
+            "max_users".to_string(),
+            100,
+            Some(ResetPeriod::Daily),
+        )
+        .unwrap();
+
+        quota.increment(50).unwrap();
+        quota.reset().unwrap();
+
+        // Just reset → should not need reset yet
+        assert!(!quota.should_reset());
+    }
 }

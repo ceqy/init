@@ -311,4 +311,32 @@ mod tests {
         assert!(flag.update_config(config).is_ok());
         assert_eq!(flag.get_config_value::<i32>("max_reports"), Some(10));
     }
+
+    #[test]
+    fn test_new_with_config() {
+        let config = serde_json::json!({"max_items": 50, "enabled_regions": ["us", "eu"]});
+        let result = FeatureFlag::new_with_config(
+            TenantId::new(),
+            "beta_export".to_string(),
+            true,
+            config.clone(),
+        );
+
+        assert!(result.is_ok());
+        let flag = result.unwrap();
+        assert!(flag.is_enabled());
+        assert_eq!(flag.config, config);
+        assert_eq!(flag.get_config_value::<i32>("max_items"), Some(50));
+    }
+
+    #[test]
+    fn test_new_with_config_empty_key_fails() {
+        let result = FeatureFlag::new_with_config(
+            TenantId::new(),
+            "".to_string(),
+            true,
+            serde_json::json!({}),
+        );
+        assert!(result.is_err());
+    }
 }

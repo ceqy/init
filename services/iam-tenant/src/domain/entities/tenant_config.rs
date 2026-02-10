@@ -371,6 +371,38 @@ mod tests {
     }
 
     #[test]
+    fn test_remove_key() {
+        let mut config = TenantConfig::new(
+            TenantId::new(),
+            ConfigType::Branding,
+            serde_json::json!({
+                "logo_url": "https://example.com/logo.png",
+                "primary_color": "#123456"
+            }),
+        )
+        .unwrap();
+
+        assert!(config.has_key("logo_url"));
+        config.remove_key("logo_url").unwrap();
+        assert!(!config.has_key("logo_url"));
+        // Other keys remain
+        assert!(config.has_key("primary_color"));
+    }
+
+    #[test]
+    fn test_remove_nonexistent_key() {
+        let mut config = TenantConfig::new(
+            TenantId::new(),
+            ConfigType::Branding,
+            serde_json::json!({"logo_url": "https://example.com/logo.png"}),
+        )
+        .unwrap();
+
+        // Removing a key that doesn't exist should not error
+        assert!(config.remove_key("nonexistent").is_ok());
+    }
+
+    #[test]
     fn test_validate_identity_config() {
         let valid_config = serde_json::json!({
             "idp_type": "okta",
