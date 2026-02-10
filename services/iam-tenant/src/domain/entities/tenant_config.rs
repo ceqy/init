@@ -74,11 +74,11 @@ impl TenantConfig {
 
     /// 合并配置
     pub fn merge(&mut self, partial_config: serde_json::Value) -> Result<TenantConfigEvent, TenantConfigError> {
-        if let serde_json::Value::Object(ref mut current) = self.config_data {
-            if let serde_json::Value::Object(partial) = partial_config {
-                for (key, value) in partial {
-                    current.insert(key, value);
-                }
+        if let serde_json::Value::Object(ref mut current) = self.config_data
+            && let serde_json::Value::Object(partial) = partial_config
+        {
+            for (key, value) in partial {
+                current.insert(key, value);
             }
         }
 
@@ -113,16 +113,16 @@ impl TenantConfig {
 
     fn validate_branding(config: &serde_json::Value) -> Result<(), TenantConfigError> {
         // 验证品牌配置
-        if let Some(logo_url) = config.get("logo_url") {
-            if !logo_url.is_string() {
-                return Err(TenantConfigError::Validation("logo_url must be a string".to_string()));
-            }
+        if let Some(logo_url) = config.get("logo_url")
+            && !logo_url.is_string()
+        {
+            return Err(TenantConfigError::Validation("logo_url must be a string".to_string()));
         }
 
-        if let Some(primary_color) = config.get("primary_color") {
-            if !primary_color.is_string() {
-                return Err(TenantConfigError::Validation("primary_color must be a string".to_string()));
-            }
+        if let Some(primary_color) = config.get("primary_color")
+            && !primary_color.is_string()
+        {
+            return Err(TenantConfigError::Validation("primary_color must be a string".to_string()));
         }
 
         Ok(())
@@ -130,10 +130,10 @@ impl TenantConfig {
 
     fn validate_security(config: &serde_json::Value) -> Result<(), TenantConfigError> {
         // 验证安全配置
-        if let Some(mfa_required) = config.get("mfa_required") {
-            if !mfa_required.is_boolean() {
-                return Err(TenantConfigError::Validation("mfa_required must be a boolean".to_string()));
-            }
+        if let Some(mfa_required) = config.get("mfa_required")
+            && !mfa_required.is_boolean()
+        {
+            return Err(TenantConfigError::Validation("mfa_required must be a boolean".to_string()));
         }
 
         Ok(())
@@ -147,10 +147,10 @@ impl TenantConfig {
             }
 
             let valid_types = ["okta", "azure_ad", "ldap", "saml"];
-            if let Some(type_str) = idp_type.as_str() {
-                if !valid_types.contains(&type_str) {
-                    return Err(TenantConfigError::Validation(format!("Invalid idp_type: {}", type_str)));
-                }
+            if let Some(type_str) = idp_type.as_str()
+                && !valid_types.contains(&type_str)
+            {
+                return Err(TenantConfigError::Validation(format!("Invalid idp_type: {}", type_str)));
             }
         }
 

@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, broadcast};
 ///
 /// `V` 必须是 Clone + Send + Sync，因为结果会被广播给所有等待者。
 pub struct Singleflight<V: Clone + Send + Sync + 'static> {
+    #[allow(clippy::type_complexity)]
     in_flight: Arc<Mutex<HashMap<String, broadcast::Sender<Result<V, String>>>>>,
 }
 

@@ -250,12 +250,12 @@ impl TenantDomain {
             }
         }
 
-        if let Some(tld) = labels.last() {
-            if tld.chars().all(|c| c.is_ascii_digit()) {
-                return Err(TenantError::Validation(
-                    "Domain TLD cannot be purely numeric".to_string(),
-                ));
-            }
+        if let Some(tld) = labels.last()
+            && tld.chars().all(|c| c.is_ascii_digit())
+        {
+            return Err(TenantError::Validation(
+                "Domain TLD cannot be purely numeric".to_string(),
+            ));
         }
 
         Ok(Self(value))

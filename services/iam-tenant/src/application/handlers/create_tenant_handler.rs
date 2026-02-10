@@ -57,7 +57,7 @@ impl CreateTenantHandler {
                 email,
                 command.region_id,
                 isolation_level,
-                command.parent_tenant_id.map(|id| id.parse().ok()).flatten().map(|uuid| crate::domain::entities::TenantId::from_uuid(uuid)),
+                command.parent_tenant_id.and_then(|id| id.parse().ok()).map(crate::domain::entities::TenantId::from_uuid),
             )?
         } else {
             Tenant::new_self_service(

@@ -87,6 +87,7 @@ pub struct TenantServiceImpl {
 }
 
 impl TenantServiceImpl {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         tenant_repo: Arc<dyn TenantRepository>,
         subscription_repo: Arc<dyn SubscriptionRepository>,
@@ -117,6 +118,7 @@ impl TenantServiceImpl {
     }
 
     /// 从请求 metadata 中验证 token 并获取 claims
+    #[allow(clippy::result_large_err)]
     fn validate_request_token<T>(&self, request: &Request<T>) -> Result<Claims, Status> {
         let token = request
             .metadata()
@@ -131,6 +133,7 @@ impl TenantServiceImpl {
     }
 
     /// 检查 claims 中是否包含所需权限
+    #[allow(clippy::result_large_err)]
     fn require_permission(claims: &Claims, permission: &str) -> Result<(), Status> {
         if !claims.permissions.iter().any(|p| p == permission) {
             return Err(Status::permission_denied(format!(
@@ -582,7 +585,7 @@ impl TenantService for TenantServiceImpl {
                 Ok(cached)
             })
             .await
-            .map_err(|e| Status::internal(e))?;
+            .map_err(Status::internal)?;
 
         let remaining = cached_quota.limit_value - cached_quota.current_usage;
         let allowed = req.amount <= remaining;
@@ -751,7 +754,7 @@ impl TenantService for TenantServiceImpl {
                 Ok(cached)
             })
             .await
-            .map_err(|e| Status::internal(e))?;
+            .map_err(Status::internal)?;
 
         Ok(Response::new(ProtoCheckFeatureEnabledResponse {
             enabled: cached_flag.enabled,
@@ -936,7 +939,7 @@ impl TenantService for TenantServiceImpl {
                 Ok(cached)
             })
             .await
-            .map_err(|e| Status::not_found(e))?;
+            .map_err(Status::not_found)?;
 
         Ok(Response::new(ProtoGetTenantStatusResponse {
             status: cached_status.status,

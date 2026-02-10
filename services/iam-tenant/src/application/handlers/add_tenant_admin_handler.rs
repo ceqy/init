@@ -54,7 +54,7 @@ impl AddTenantAdminHandler {
         let invited_by = command
             .invited_by
             .as_deref()
-            .map(|s| Uuid::parse_str(s))
+            .map(Uuid::parse_str)
             .transpose()
             .map_err(|e| AppError::validation(format!("Invalid invited_by: {}", e)))?;
 

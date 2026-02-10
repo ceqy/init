@@ -509,8 +509,9 @@ impl std::str::FromStr for TenantId {
 // 状态枚举 (8个状态)
 // ============================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TenantStatus {
+    #[default]
     PendingVerification, // 待验证
     Trial,               // 试用中
     Active,              // 激活
@@ -519,12 +520,6 @@ pub enum TenantStatus {
     Offboarding,         // 下线中
     Archived,            // 已归档
     Deleted,             // 已删除
-}
-
-impl Default for TenantStatus {
-    fn default() -> Self {
-        Self::PendingVerification
-    }
 }
 
 impl std::fmt::Display for TenantStatus {
@@ -564,17 +559,12 @@ impl std::str::FromStr for TenantStatus {
 // 隔离级别枚举
 // ============================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum IsolationLevel {
+    #[default]
     Shared,            // 共享数据库
     DedicatedSchema,   // 独立 Schema
     DedicatedInstance, // 独立实例
-}
-
-impl Default for IsolationLevel {
-    fn default() -> Self {
-        Self::Shared
-    }
 }
 
 impl std::fmt::Display for IsolationLevel {

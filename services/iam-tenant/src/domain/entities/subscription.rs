@@ -129,7 +129,7 @@ impl Subscription {
         };
 
         self.current_period_start = self.current_period_end;
-        self.current_period_end = self.current_period_end + period_duration;
+        self.current_period_end += period_duration;
 
         Ok(SubscriptionEvent::Renewed {
             id: self.id.to_string(),
