@@ -2,6 +2,8 @@
 //!
 //! 使用 bootstrap 统一启动模式
 
+#![allow(dead_code)]
+
 mod api;
 mod application;
 mod config;
