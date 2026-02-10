@@ -1,9 +1,12 @@
+use std::str::FromStr;
 use std::sync::Arc;
 
-use errors::AppResult;
+use errors::{AppError, AppResult};
 use tracing::info;
+use uuid::Uuid;
 
 use crate::application::queries::{ListTenantsQuery, ListTenantsResponse, TenantDto};
+use crate::domain::entities::TenantStatus;
 use crate::domain::repositories::TenantRepository;
 
 /// 列表查询租户查询处理器
@@ -19,20 +22,33 @@ impl ListTenantsHandler {
     pub async fn handle(&self, query: ListTenantsQuery) -> AppResult<ListTenantsResponse> {
         info!("Handling ListTenantsQuery: page={}, page_size={}", query.page, query.page_size);
 
-        // 1. 计算 offset
         let limit = query.page_size as i64;
         let offset = ((query.page - 1) * query.page_size) as i64;
 
-        // 2. 查询租户列表
-        let tenants = self
-            .tenant_repo
-            .list(limit, offset)
-            .await?;
+        // 根据过滤条件选择查询方式
+        let (tenants, total_count) = match (&query.status, &query.region_id) {
+            (Some(status_str), _) => {
+                let status = TenantStatus::from_str(status_str)
+                    .map_err(|e| AppError::validation(format!("Invalid status: {}", e)))?;
+                let tenants = self.tenant_repo.find_by_status(status.clone(), limit, offset).await?;
+                let count = self.tenant_repo.count_by_status(status).await?;
+                (tenants, count)
+            }
+            (None, Some(region_str)) => {
+                let region_id = Uuid::parse_str(region_str)
+                    .map_err(|e| AppError::validation(format!("Invalid region_id: {}", e)))?;
+                let tenants = self.tenant_repo.find_by_region(region_id, limit, offset).await?;
+                // Repository 没有 count_by_region，用返回数量 + offset 估算
+                let count = (tenants.len() as i64) + offset;
+                (tenants, count)
+            }
+            (None, None) => {
+                let tenants = self.tenant_repo.list(limit, offset).await?;
+                let count = self.tenant_repo.count().await?;
+                (tenants, count)
+            }
+        };
 
-        // 3. 获取总数
-        let total_count = self.tenant_repo.count().await?;
-
-        // 4. 转换为 DTO
         let items = tenants
             .into_iter()
             .map(|tenant| TenantDto {

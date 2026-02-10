@@ -317,6 +317,11 @@ impl TenantService for TenantServiceImpl {
             } else {
                 Some(req.status)
             },
+            region_id: if req.region_id.is_empty() {
+                None
+            } else {
+                Some(req.region_id)
+            },
             page: req.page,
             page_size: req.page_size,
         };

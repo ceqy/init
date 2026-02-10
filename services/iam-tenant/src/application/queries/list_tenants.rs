@@ -7,6 +7,8 @@ use super::get_tenant::TenantDto;
 pub struct ListTenantsQuery {
     /// 状态过滤
     pub status: Option<String>,
+    /// 区域过滤
+    pub region_id: Option<String>,
     /// 页码
     pub page: i32,
     /// 页大小
