@@ -46,13 +46,13 @@ impl TryFrom<ConfigRow> for Config {
     fn try_from(row: ConfigRow) -> Result<Self, Self::Error> {
         let localized_name = row
             .localized_name
-            .map(|v| serde_json::from_value::<LocalizedText>(v))
+            .map(serde_json::from_value::<LocalizedText>)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to parse localized_name: {}", e)))?;
 
         let allowed_values: Vec<String> = row
             .allowed_values
-            .map(|v| serde_json::from_value(v))
+            .map(serde_json::from_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to parse allowed_values: {}", e)))?
             .unwrap_or_default();
@@ -112,7 +112,7 @@ impl TryFrom<ConfigGroupRow> for ConfigGroup {
     fn try_from(row: ConfigGroupRow) -> Result<Self, Self::Error> {
         let localized_name = row
             .localized_name
-            .map(|v| serde_json::from_value::<LocalizedText>(v))
+            .map(serde_json::from_value::<LocalizedText>)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to parse localized_name: {}", e)))?;
 
@@ -236,7 +236,7 @@ impl ConfigRepository for PostgresConfigRepository {
         let localized_name_json = config
             .localized_name
             .as_ref()
-            .map(|l| serde_json::to_value(l))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize localized_name: {}", e)))?;
 
@@ -295,7 +295,7 @@ impl ConfigRepository for PostgresConfigRepository {
         let localized_name_json = config
             .localized_name
             .as_ref()
-            .map(|l| serde_json::to_value(l))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize localized_name: {}", e)))?;
 
@@ -439,7 +439,7 @@ impl ConfigRepository for PostgresConfigRepository {
             let localized_name_json = config
                 .localized_name
                 .as_ref()
-                .map(|l| serde_json::to_value(l))
+                .map(serde_json::to_value)
                 .transpose()
                 .map_err(|e| {
                     ServiceError::Internal(format!("Failed to serialize localized_name: {}", e))
@@ -514,7 +514,7 @@ impl ConfigRepository for PostgresConfigRepository {
         let localized_name_json = group
             .localized_name
             .as_ref()
-            .map(|l| serde_json::to_value(l))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize localized_name: {}", e)))?;
 
@@ -546,7 +546,7 @@ impl ConfigRepository for PostgresConfigRepository {
         let localized_name_json = group
             .localized_name
             .as_ref()
-            .map(|l| serde_json::to_value(l))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize localized_name: {}", e)))?;
 

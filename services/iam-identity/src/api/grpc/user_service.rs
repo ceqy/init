@@ -253,13 +253,11 @@ impl UserService for UserServiceImpl {
         .await;
 
         // 释放锁
-        if let Some(token) = lock_token {
-            if let Some(lock_service) = &self.lock_service {
-                if let Err(e) = lock_service.release(&token).await {
+        if let Some(token) = lock_token
+            && let Some(lock_service) = &self.lock_service
+                && let Err(e) = lock_service.release(&token).await {
                     tracing::warn!("Failed to release lock {}: {}", lock_key, e);
                 }
-            }
-        }
 
         result
     }

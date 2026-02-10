@@ -42,7 +42,7 @@ impl MultipartConfig {
     /// 创建新的分片配置
     pub fn new(part_size: usize) -> Self {
         Self {
-            part_size: part_size.max(DEFAULT_PART_SIZE).min(MAX_PART_SIZE),
+            part_size: part_size.clamp(DEFAULT_PART_SIZE, MAX_PART_SIZE),
             ..Default::default()
         }
     }
@@ -253,7 +253,7 @@ pub fn split_into_parts(data: &[u8], part_size: usize) -> Vec<(u32, &[u8])> {
 /// 计算给定数据大小需要的分片数量
 pub fn calculate_parts_count(data_size: usize, part_size: usize) -> usize {
     let part_size = part_size.max(DEFAULT_PART_SIZE);
-    (data_size + part_size - 1) / part_size
+    data_size.div_ceil(part_size)
 }
 
 /// 分片上传构建器
@@ -283,7 +283,7 @@ impl MultipartUploadBuilder {
 
     /// 设置分片大小
     pub fn part_size(mut self, size: usize) -> Self {
-        self.config.part_size = size.max(DEFAULT_PART_SIZE).min(MAX_PART_SIZE);
+        self.config.part_size = size.clamp(DEFAULT_PART_SIZE, MAX_PART_SIZE);
         self
     }
 

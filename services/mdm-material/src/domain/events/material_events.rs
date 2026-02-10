@@ -70,6 +70,7 @@ pub struct MaterialCreated {
 }
 
 impl MaterialCreated {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         tenant_id: TenantId,
         user_id: Option<String>,

@@ -254,6 +254,7 @@ impl MessageBatchBuilder {
         self
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn add(mut self, message: BatchMessage) -> Self {
         self.messages.push(message);
         self

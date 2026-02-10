@@ -128,13 +128,7 @@ impl RetryExecutor {
     fn is_retryable(error: &AppError) -> bool {
         // 网络错误、超时、服务暂时不可用等可以重试
         // 认证错误、权限错误、资源不存在等不应重试
-        match error {
-            AppError::NotFound(_) => false,
-            AppError::Unauthorized(_) => false,
-            AppError::Forbidden(_) => false,
-            AppError::Validation(_) => false,
-            _ => true,
-        }
+        !matches!(error, AppError::NotFound(_) | AppError::Unauthorized(_) | AppError::Forbidden(_) | AppError::Validation(_))
     }
 }
 

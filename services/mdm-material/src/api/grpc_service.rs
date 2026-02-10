@@ -245,7 +245,7 @@ impl MaterialService for MaterialServiceImpl {
                 total: result.total as i32,
                 page: result.page as i32,
                 page_size: result.page_size as i32,
-                total_pages: ((result.total as u32 + result.page_size - 1) / result.page_size) as i32,
+                total_pages: (result.total as u32).div_ceil(result.page_size) as i32,
             }),
         }))
     }
@@ -546,7 +546,7 @@ impl MaterialService for MaterialServiceImpl {
                 total: result.total as i32,
                 page: result.page as i32,
                 page_size: result.page_size as i32,
-                total_pages: ((result.total as u32 + result.page_size - 1) / result.page_size) as i32,
+                total_pages: (result.total as u32).div_ceil(result.page_size) as i32,
             }),
         }))
     }
@@ -710,7 +710,7 @@ impl MaterialService for MaterialServiceImpl {
                 total: result.total as i32,
                 page: result.page as i32,
                 page_size: result.page_size as i32,
-                total_pages: ((result.total as u32 + result.page_size - 1) / result.page_size) as i32,
+                total_pages: (result.total as u32).div_ceil(result.page_size) as i32,
             }),
         }))
     }

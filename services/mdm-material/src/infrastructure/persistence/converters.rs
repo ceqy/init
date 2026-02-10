@@ -254,6 +254,7 @@ pub fn alternative_material_from_row(
 }
 
 /// 从 MaterialRow 和视图数据构建 Material
+#[allow(clippy::too_many_arguments)]
 pub fn material_from_parts(
     row: MaterialRow,
     plant_data: Vec<PlantData>,

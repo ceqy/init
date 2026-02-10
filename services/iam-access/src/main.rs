@@ -152,11 +152,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &clickhouse_config.database,
             );
 
-            if let Some(user) = &clickhouse_config.user {
-                if let Some(password) = &clickhouse_config.password {
+            if let Some(user) = &clickhouse_config.user
+                && let Some(password) = &clickhouse_config.password {
                     adapter_config = adapter_config.with_auth(user, password.expose_secret());
                 }
-            }
 
             match adapter_clickhouse::ClickHousePool::new(adapter_config) {
                 Ok(pool) => {

@@ -102,21 +102,18 @@ impl ServiceHandler {
         }
 
         // 设置尺寸和重量
-        if let (Some(gross_weight), Some(net_weight)) = (cmd.gross_weight, cmd.net_weight) {
-            if let Some(unit) = cmd.weight_unit {
+        if let (Some(gross_weight), Some(net_weight)) = (cmd.gross_weight, cmd.net_weight)
+            && let Some(unit) = cmd.weight_unit {
                 material = material.with_weight(gross_weight, net_weight, unit);
             }
-        }
-        if let Some(volume) = cmd.volume {
-            if let Some(unit) = cmd.volume_unit {
+        if let Some(volume) = cmd.volume
+            && let Some(unit) = cmd.volume_unit {
                 material = material.with_volume(volume, unit);
             }
-        }
-        if let (Some(length), Some(width), Some(height)) = (cmd.length, cmd.width, cmd.height) {
-            if let Some(unit) = cmd.dimension_unit {
+        if let (Some(length), Some(width), Some(height)) = (cmd.length, cmd.width, cmd.height)
+            && let Some(unit) = cmd.dimension_unit {
                 material = material.with_dimensions(length, width, height, unit);
             }
-        }
 
         // 设置扩展属性
         if let Some(attrs) = cmd.custom_attributes {
@@ -198,21 +195,18 @@ impl ServiceHandler {
         }
 
         // 更新尺寸和重量
-        if let (Some(gross_weight), Some(net_weight)) = (cmd.gross_weight, cmd.net_weight) {
-            if let Some(unit) = cmd.weight_unit {
+        if let (Some(gross_weight), Some(net_weight)) = (cmd.gross_weight, cmd.net_weight)
+            && let Some(unit) = cmd.weight_unit {
                 material = material.with_weight(gross_weight, net_weight, unit);
             }
-        }
-        if let Some(volume) = cmd.volume {
-            if let Some(unit) = cmd.volume_unit {
+        if let Some(volume) = cmd.volume
+            && let Some(unit) = cmd.volume_unit {
                 material = material.with_volume(volume, unit);
             }
-        }
-        if let (Some(length), Some(width), Some(height)) = (cmd.length, cmd.width, cmd.height) {
-            if let Some(unit) = cmd.dimension_unit {
+        if let (Some(length), Some(width), Some(height)) = (cmd.length, cmd.width, cmd.height)
+            && let Some(unit) = cmd.dimension_unit {
                 material = material.with_dimensions(length, width, height, unit);
             }
-        }
 
         // 更新扩展属性
         if let Some(attrs) = cmd.custom_attributes {
@@ -793,11 +787,11 @@ impl ServiceHandler {
         }
 
         // 3. 创建物料组实体
-        let mut group = if cmd.parent_id.is_some() {
+        let mut group = if let Some(ref parent_id) = cmd.parent_id {
             // 如果有父级，需要先获取父级物料组
             let parent = self
                 .group_repo
-                .find_by_id(cmd.parent_id.as_ref().unwrap(), &cmd.tenant_id)
+                .find_by_id(parent_id, &cmd.tenant_id)
                 .await?
                 .ok_or_else(|| AppError::not_found("父级物料组不存在"))?;
 

@@ -99,11 +99,10 @@ impl UpdateMaterialCommand {
         }
 
         // 验证基本单位
-        if let Some(unit) = &self.base_unit {
-            if unit.is_empty() {
+        if let Some(unit) = &self.base_unit
+            && unit.is_empty() {
                 return Err(errors::AppError::validation("基本单位不能为空"));
             }
-        }
 
         Ok(())
     }

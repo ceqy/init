@@ -167,6 +167,7 @@ impl MaterialGroup {
     }
 
     /// 从各部分构建物料组（用于从数据库恢复）
+    #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         id: MaterialGroupId,
         tenant_id: TenantId,

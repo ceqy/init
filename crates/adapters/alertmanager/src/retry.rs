@@ -126,13 +126,7 @@ impl RetryExecutor {
 
     /// 判断错误是否可重试
     fn is_retryable(error: &AppError) -> bool {
-        match error {
-            AppError::NotFound(_) => false,
-            AppError::Unauthorized(_) => false,
-            AppError::Forbidden(_) => false,
-            AppError::Validation(_) => false,
-            _ => true,
-        }
+        !matches!(error, AppError::NotFound(_) | AppError::Unauthorized(_) | AppError::Forbidden(_) | AppError::Validation(_))
     }
 }
 

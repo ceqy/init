@@ -7,6 +7,7 @@ use crate::domain::config_entity::{Config, ConfigChangeRecord, ConfigGroup, Conf
 use crate::error::ServiceResult;
 
 #[async_trait]
+#[allow(clippy::too_many_arguments)]
 pub trait ConfigRepository: Send + Sync {
     // ---- Config CRUD ----
 

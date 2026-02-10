@@ -46,7 +46,7 @@ impl TryFrom<NumberRangeRow> for NumberRange {
     fn try_from(row: NumberRangeRow) -> Result<Self, Self::Error> {
         let pattern = row
             .pattern
-            .map(|v| serde_json::from_value::<NumberingPattern>(v))
+            .map(serde_json::from_value::<NumberingPattern>)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to parse pattern: {}", e)))?;
 
@@ -184,7 +184,7 @@ impl NumberRangeRepository for PostgresNumberRangeRepository {
         let pattern_json = nr
             .pattern
             .as_ref()
-            .map(|p| serde_json::to_value(p))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize pattern: {}", e)))?;
 
@@ -233,7 +233,7 @@ impl NumberRangeRepository for PostgresNumberRangeRepository {
         let pattern_json = nr
             .pattern
             .as_ref()
-            .map(|p| serde_json::to_value(p))
+            .map(serde_json::to_value)
             .transpose()
             .map_err(|e| ServiceError::Internal(format!("Failed to serialize pattern: {}", e)))?;
 

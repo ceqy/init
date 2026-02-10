@@ -184,11 +184,10 @@ impl NumberRange {
     ///
     /// 如果有 pattern，按 segments 拼接；否则用 prefix + 零填充数字 + suffix。
     pub fn format_number(&self, raw_number: i64, context: &HashMap<String, String>) -> String {
-        if let Some(ref pat) = self.pattern {
-            if !pat.segments.is_empty() {
+        if let Some(ref pat) = self.pattern
+            && !pat.segments.is_empty() {
                 return self.format_with_segments(&pat.segments, raw_number, context);
             }
-        }
         // 默认格式: PREFIX + 零填充 + SUFFIX
         let num_str = format!("{:0>width$}", raw_number, width = self.number_length as usize);
         format!("{}{}{}", self.prefix, num_str, self.suffix)

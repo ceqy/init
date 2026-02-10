@@ -65,10 +65,6 @@ use infrastructure::persistence::user::{
     PostgresUserRepository,
 };
 use secrecy::ExposeSecret;
-use adapter_minio;
-use adapter_etcd;
-use adapter_rabbitmq;
-use adapter_alertmanager;
 use infrastructure::lock::etcd_lock_service::EtcdLockService;
 use domain::services::lock::LockService;
 
@@ -162,11 +158,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::time::Duration::from_secs(clickhouse_config.batch_timeout_secs),
             );
 
-            if let Some(user) = &clickhouse_config.user {
-                if let Some(password) = &clickhouse_config.password {
+            if let Some(user) = &clickhouse_config.user
+                && let Some(password) = &clickhouse_config.password {
                     adapter_config = adapter_config.with_auth(user, password.expose_secret());
                 }
-            }
 
             let clickhouse_pool = Arc::new(adapter_clickhouse::ClickHousePool::new(adapter_config)
                 .map_err(|e| errors::AppError::internal(format!("Failed to create ClickHouse pool: {}", e)))?);
