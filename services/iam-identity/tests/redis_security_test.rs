@@ -31,6 +31,7 @@ async fn get_redis_client() -> ConnectionManager {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_key_injection_special_characters() {
     let mut conn = get_redis_client().await;
 
@@ -63,6 +64,7 @@ async fn test_redis_key_injection_special_characters() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_key_injection_command_separator() {
     let mut conn = get_redis_client().await;
 
@@ -109,6 +111,7 @@ async fn test_redis_key_injection_command_separator() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_pollution_large_values() {
     let mut conn = get_redis_client().await;
 
@@ -144,6 +147,7 @@ async fn test_redis_cache_pollution_large_values() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_pollution_many_keys() {
     let mut conn = get_redis_client().await;
 
@@ -182,6 +186,7 @@ async fn test_redis_cache_pollution_many_keys() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_penetration() {
     let mut conn = get_redis_client().await;
 
@@ -206,6 +211,7 @@ async fn test_redis_cache_penetration() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_breakdown() {
     let mut conn = get_redis_client().await;
 
@@ -256,6 +262,7 @@ async fn test_redis_cache_breakdown() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_avalanche() {
     let mut conn = get_redis_client().await;
 
@@ -303,6 +310,7 @@ async fn test_redis_cache_avalanche() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_cache_bypass() {
     let mut conn = get_redis_client().await;
 
@@ -335,6 +343,7 @@ async fn test_redis_cache_bypass() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_ttl_race_condition() {
     let mut conn = get_redis_client().await;
 
@@ -359,6 +368,7 @@ async fn test_redis_ttl_race_condition() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_lua_script_injection() {
     let mut conn = get_redis_client().await;
 
@@ -405,6 +415,7 @@ async fn test_redis_lua_script_injection() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_namespace_isolation() {
     let mut conn = get_redis_client().await;
 
@@ -453,6 +464,7 @@ async fn test_redis_namespace_isolation() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_data_security() {
     let mut conn = get_redis_client().await;
 
@@ -483,6 +495,7 @@ async fn test_redis_data_security() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_key_expiration_policies() {
     let mut conn = get_redis_client().await;
 
@@ -514,6 +527,7 @@ async fn test_redis_key_expiration_policies() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_access_control() {
     let _conn = get_redis_client().await;
 
@@ -543,6 +557,7 @@ async fn test_redis_access_control() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires Redis"]
 async fn test_redis_batch_operations_security() {
     let mut conn = get_redis_client().await;
 

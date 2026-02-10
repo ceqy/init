@@ -33,6 +33,7 @@ async fn create_dummy_user(pool: &PgPool, user_id: &UserId, tenant_id: &TenantId
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_save_and_find() {
     let pool = get_test_pool().await;
     let repo = PostgresOAuthClientRepository::new(pool.clone());
@@ -69,6 +70,7 @@ async fn test_save_and_find() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_tenant_isolation() {
     let pool = get_test_pool().await;
     let repo = PostgresOAuthClientRepository::new(pool.clone());
@@ -108,6 +110,7 @@ async fn test_tenant_isolation() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_list_by_tenant() {
     let pool = get_test_pool().await;
     let repo = PostgresOAuthClientRepository::new(pool.clone());

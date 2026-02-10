@@ -77,6 +77,7 @@ async fn create_fixtures(
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_authorization_code_lifecycle() {
     let pool = get_test_pool().await;
     let repo = PostgresAuthorizationCodeRepository::new(pool.clone());
@@ -128,6 +129,7 @@ async fn test_authorization_code_lifecycle() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_access_token_lifecycle() {
     let pool = get_test_pool().await;
     let repo = PostgresAccessTokenRepository::new(pool.clone());
@@ -174,6 +176,7 @@ async fn test_access_token_lifecycle() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_refresh_token_lifecycle() {
     let pool = get_test_pool().await;
     let repo = PostgresRefreshTokenRepository::new(pool.clone());

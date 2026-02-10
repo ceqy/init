@@ -41,6 +41,7 @@ async fn create_user_fixture(pool: &PgPool, tenant_id: &TenantId, user_id: &User
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_backup_code_lifecycle() {
     let pool = get_test_pool().await;
     let repo = PostgresBackupCodeRepository::new(pool.clone());
@@ -98,6 +99,7 @@ async fn test_backup_code_lifecycle() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_webauthn_credential_lifecycle() {
     let pool = get_test_pool().await;
     let repo = PostgresWebAuthnCredentialRepository::new(pool.clone());
@@ -171,6 +173,7 @@ async fn test_webauthn_credential_lifecycle() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_tenant_isolation_2fa() {
     let pool = get_test_pool().await;
     let repo = PostgresBackupCodeRepository::new(pool.clone());

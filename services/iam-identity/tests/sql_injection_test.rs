@@ -74,6 +74,7 @@ async fn create_test_user(
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_single_quote_in_username() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -117,6 +118,7 @@ async fn test_sql_injection_single_quote_in_username() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_union_select() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -154,6 +156,7 @@ async fn test_sql_injection_union_select() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_comment_bypass() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -189,6 +192,7 @@ async fn test_sql_injection_comment_bypass() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_time_based_blind() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -221,6 +225,7 @@ async fn test_sql_injection_time_based_blind() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_in_email_field() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -253,6 +258,7 @@ async fn test_sql_injection_in_email_field() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_multi_statement() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -280,6 +286,7 @@ async fn test_sql_injection_multi_statement() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_cascading() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -316,6 +323,7 @@ async fn test_sql_injection_cascading() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_encoding_bypass() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -350,6 +358,7 @@ async fn test_sql_injection_encoding_bypass() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_second_order() {
     let pool = get_test_pool().await;
     let repo = PostgresUserRepository::new(pool.clone());
@@ -414,6 +423,7 @@ async fn test_sql_injection_second_order() {
 // ============================================================================
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL"]
 async fn test_sql_injection_like_wildcards() {
     let pool = get_test_pool().await;
     let tenant_id = TenantId::new();

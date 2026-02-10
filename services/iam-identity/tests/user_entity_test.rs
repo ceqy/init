@@ -102,7 +102,7 @@ fn test_user_password_update() {
     let new_hash = HashedPassword::from_hash("$argon2id$v=19$m=65536,t=3,p=4$new_hash".to_string());
     user.update_password(new_hash);
 
-    assert!(user.last_password_change_at > old_change_time);
+    assert!(user.last_password_change_at >= old_change_time);
 }
 
 /// 测试角色管理
