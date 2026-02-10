@@ -12,6 +12,11 @@ mod postgres_tenant_admin_repository;
 // 事务感知 Repository
 pub mod tx_repositories;
 
+// Unit of Work
+pub mod postgres_unit_of_work;
+
+pub use postgres_unit_of_work::{PostgresUnitOfWork, PostgresUnitOfWorkFactory};
+
 pub use postgres_feature_flag_repository::PostgresFeatureFlagRepository;
 pub use postgres_subscription_repository::PostgresSubscriptionRepository;
 pub use postgres_tenant_admin_repository::PostgresTenantAdminRepository;
