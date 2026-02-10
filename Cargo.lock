@@ -3268,6 +3268,7 @@ dependencies = [
  "adapter-kafka",
  "adapter-postgres",
  "adapter-redis",
+ "adapter-vault",
  "async-trait",
  "auth-core",
  "bootstrap",

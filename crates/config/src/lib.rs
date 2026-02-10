@@ -462,6 +462,32 @@ impl AppConfig {
     ///
     /// 环境变量始终具有最高优先级，可覆盖任何配置源
     pub async fn load(config_dir: &str) -> Result<Self, ConfigError> {
+        // 自动加载 .env.local（如果存在）
+        // 优先从 config_dir 的祖先目录查找（适配 services/xxx/config 结构）
+        let config_path = std::path::Path::new(config_dir);
+        let mut search_dir = if config_path.is_absolute() {
+            config_path.to_path_buf()
+        } else {
+            std::env::current_dir().unwrap_or_default().join(config_path)
+        };
+        let mut loaded_env = false;
+        // 从 config_dir 向上查找 .env.local
+        for _ in 0..5 {
+            let env_file = search_dir.join(".env.local");
+            if env_file.exists() {
+                dotenvy::from_path(&env_file).ok();
+                loaded_env = true;
+                break;
+            }
+            if !search_dir.pop() {
+                break;
+            }
+        }
+        // fallback: 当前工作目录
+        if !loaded_env {
+            dotenvy::from_filename(".env.local").ok();
+        }
+
         // 检查是否配置了 Vault 凭证
         let vault_addr = std::env::var("VAULT_ADDR").ok();
         let role_id = std::env::var("VAULT_ROLE_ID").ok();
@@ -619,7 +645,7 @@ impl AppConfig {
         );
 
         // 3. 从 Vault 加载配置
-        let vault_secrets = fetch_vault_secrets(&vault_addr, &role_id, &secret_id, paths).await?;
+        let vault_secrets = fetch_vault_secrets(vault_addr, role_id, secret_id, paths).await?;
 
         // 4. 合并配置源：Vault secrets + 环境变量覆盖
         let figment = Figment::new()

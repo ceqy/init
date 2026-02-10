@@ -14,8 +14,9 @@ thiserror = { workspace = true }
 
 # Vault 客户端适配器
 adapter-vault = { path = "../adapters/vault" }
+# 环境变量加载 (.env.local)
+dotenvy = { workspace = true }
 # 用于处理异步运行时
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [dev-dependencies]
-dotenvy = { workspace = true }
