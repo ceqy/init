@@ -9,14 +9,17 @@ use tonic::{Request, Response, Status};
 use super::cuba::iam::tenant::{
     tenant_service_server::TenantService,
     // 请求类型
-    ActivateTenantRequest, BatchGetTenantStatusRequest, CheckFeatureEnabledRequest,
-    CheckQuotaRequest, CreateSubscriptionRequest, CreateTenantRequest, DeleteTenantRequest,
-    DowngradeSubscriptionRequest, GetConfigRequest, GetFeatureFlagRequest, GetQuotaRequest,
-    GetSubscriptionRequest, GetTenantRequest, GetTenantStatusRequest, ListQuotasRequest,
-    ListTenantsRequest, StartTrialRequest, SuspendTenantRequest, ToggleFeatureRequest,
-    UpdateConfigRequest, UpdateQuotaRequest, UpdateTenantRequest, UpgradeSubscriptionRequest,
+    ActivateTenantRequest, AddTenantAdminRequest, BatchGetTenantStatusRequest,
+    CheckFeatureEnabledRequest, CheckQuotaRequest, CreateSubscriptionRequest,
+    CreateTenantRequest, DeleteTenantRequest, DowngradeSubscriptionRequest, GetConfigRequest,
+    GetFeatureFlagRequest, GetQuotaRequest, GetSubscriptionRequest, GetTenantAdminRequest,
+    GetTenantRequest, GetTenantStatusRequest, ListQuotasRequest, ListTenantAdminsRequest,
+    ListTenantsRequest, RemoveTenantAdminRequest, StartTrialRequest, SuspendTenantRequest,
+    ToggleFeatureRequest, UpdateConfigRequest, UpdateQuotaRequest, UpdateTenantAdminRoleRequest,
+    UpdateTenantRequest, UpgradeSubscriptionRequest,
     // 响应类型 - 使用 Proto 前缀
     ActivateTenantResponse as ProtoActivateTenantResponse,
+    AddTenantAdminResponse as ProtoAddTenantAdminResponse,
     BatchGetTenantStatusResponse as ProtoBatchGetTenantStatusResponse,
     CheckFeatureEnabledResponse as ProtoCheckFeatureEnabledResponse,
     CheckQuotaResponse as ProtoCheckQuotaResponse,
@@ -28,9 +31,11 @@ use super::cuba::iam::tenant::{
     GetFeatureFlagResponse as ProtoGetFeatureFlagResponse,
     GetQuotaResponse as ProtoGetQuotaResponse,
     GetSubscriptionResponse as ProtoGetSubscriptionResponse,
+    GetTenantAdminResponse as ProtoGetTenantAdminResponse,
     GetTenantResponse as ProtoGetTenantResponse,
     GetTenantStatusResponse as ProtoGetTenantStatusResponse,
     ListQuotasResponse as ProtoListQuotasResponse,
+    ListTenantAdminsResponse as ProtoListTenantAdminsResponse,
     ListTenantsResponse as ProtoListTenantsResponse,
     StartTrialResponse as ProtoStartTrialResponse,
     SuspendTenantResponse as ProtoSuspendTenantResponse,
@@ -39,8 +44,10 @@ use super::cuba::iam::tenant::{
     UpdateQuotaResponse as ProtoUpdateQuotaResponse,
     UpdateTenantResponse as ProtoUpdateTenantResponse,
     UpgradeSubscriptionResponse as ProtoUpgradeSubscriptionResponse,
+    RemoveTenantAdminResponse as ProtoRemoveTenantAdminResponse,
+    UpdateTenantAdminRoleResponse as ProtoUpdateTenantAdminRoleResponse,
     // 实体类型
-    FeatureFlag, Subscription, Tenant, TenantConfig, TenantQuota,
+    FeatureFlag, Subscription, Tenant, TenantAdmin as ProtoTenantAdmin, TenantConfig, TenantQuota,
 };
 
 use crate::application::commands::*;
@@ -65,6 +72,7 @@ pub struct TenantServiceImpl {
     quota_repo: Arc<dyn TenantQuotaRepository>,
     feature_flag_repo: Arc<dyn FeatureFlagRepository>,
     config_repo: Arc<dyn TenantConfigRepository>,
+    admin_repo: Arc<dyn TenantAdminRepository>,
     // Infrastructure
     token_service: Arc<TokenService>,
     tenant_cache: Arc<dyn TenantCache>,
@@ -82,6 +90,7 @@ impl TenantServiceImpl {
         quota_repo: Arc<dyn TenantQuotaRepository>,
         feature_flag_repo: Arc<dyn FeatureFlagRepository>,
         config_repo: Arc<dyn TenantConfigRepository>,
+        admin_repo: Arc<dyn TenantAdminRepository>,
         token_service: Arc<TokenService>,
         tenant_cache: Arc<dyn TenantCache>,
         event_publisher: Arc<dyn EventPublisher>,
@@ -92,6 +101,7 @@ impl TenantServiceImpl {
             quota_repo,
             feature_flag_repo,
             config_repo,
+            admin_repo,
             token_service,
             tenant_cache,
             event_publisher,
@@ -998,5 +1008,159 @@ impl TenantService for TenantServiceImpl {
         }
 
         Ok(Response::new(ProtoBatchGetTenantStatusResponse { statuses }))
+    }
+
+    // ========== 租户管理员 ==========
+
+    async fn add_tenant_admin(
+        &self,
+        request: Request<AddTenantAdminRequest>,
+    ) -> Result<Response<ProtoAddTenantAdminResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant_admin:create")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = AddTenantAdminCommand {
+            tenant_id: req.tenant_id,
+            user_id: req.user_id,
+            role: req.role,
+            invited_by: if req.invited_by.is_empty() {
+                None
+            } else {
+                Some(req.invited_by)
+            },
+        };
+
+        let handler = AddTenantAdminHandler::new(self.admin_repo.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to add tenant admin: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoAddTenantAdminResponse { id: result.id }))
+    }
+
+    async fn remove_tenant_admin(
+        &self,
+        request: Request<RemoveTenantAdminRequest>,
+    ) -> Result<Response<ProtoRemoveTenantAdminResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant_admin:delete")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = RemoveTenantAdminCommand {
+            tenant_id: req.tenant_id,
+            user_id: req.user_id,
+        };
+
+        let handler = RemoveTenantAdminHandler::new(self.admin_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to remove tenant admin: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoRemoveTenantAdminResponse { success: true }))
+    }
+
+    async fn update_tenant_admin_role(
+        &self,
+        request: Request<UpdateTenantAdminRoleRequest>,
+    ) -> Result<Response<ProtoUpdateTenantAdminRoleResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant_admin:update")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = UpdateTenantAdminRoleCommand {
+            tenant_id: req.tenant_id,
+            user_id: req.user_id,
+            new_role: req.new_role,
+        };
+
+        let handler = UpdateTenantAdminRoleHandler::new(self.admin_repo.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to update tenant admin role: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoUpdateTenantAdminRoleResponse { success: true }))
+    }
+
+    async fn get_tenant_admin(
+        &self,
+        request: Request<GetTenantAdminRequest>,
+    ) -> Result<Response<ProtoGetTenantAdminResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant_admin:read")?;
+
+        let req = request.into_inner();
+
+        let query = GetTenantAdminQuery {
+            tenant_id: req.tenant_id,
+            user_id: req.user_id,
+        };
+
+        let handler = GetTenantAdminHandler::new(self.admin_repo.clone());
+        let dto = handler.handle(query).await.map_err(|e| {
+            Status::not_found(format!("Tenant admin not found: {}", e))
+        })?;
+
+        let admin = ProtoTenantAdmin {
+            id: dto.id,
+            tenant_id: dto.tenant_id,
+            user_id: dto.user_id,
+            role: dto.role,
+            invited_by: dto.invited_by.unwrap_or_default(),
+            invited_at: Some(to_timestamp(dto.invited_at)),
+            is_active: dto.is_active,
+            audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+        };
+
+        Ok(Response::new(ProtoGetTenantAdminResponse {
+            admin: Some(admin),
+        }))
+    }
+
+    async fn list_tenant_admins(
+        &self,
+        request: Request<ListTenantAdminsRequest>,
+    ) -> Result<Response<ProtoListTenantAdminsResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant_admin:read")?;
+
+        let req = request.into_inner();
+
+        let query = ListTenantAdminsQuery {
+            tenant_id: req.tenant_id,
+            page: req.page,
+            page_size: req.page_size,
+        };
+
+        let handler = ListTenantAdminsHandler::new(self.admin_repo.clone());
+        let result = handler.handle(query).await.map_err(|e| {
+            Status::internal(format!("Failed to list tenant admins: {}", e))
+        })?;
+
+        let items = result
+            .items
+            .into_iter()
+            .map(|dto| ProtoTenantAdmin {
+                id: dto.id,
+                tenant_id: dto.tenant_id,
+                user_id: dto.user_id,
+                role: dto.role,
+                invited_by: dto.invited_by.unwrap_or_default(),
+                invited_at: Some(to_timestamp(dto.invited_at)),
+                is_active: dto.is_active,
+                audit_info: Some(to_audit_info(dto.created_at, None, dto.updated_at, None)),
+            })
+            .collect();
+
+        Ok(Response::new(ProtoListTenantAdminsResponse {
+            items,
+            total_count: result.total_count,
+        }))
     }
 }

@@ -15,12 +15,9 @@ mod update_quota;
 mod update_tenant;
 mod upgrade_subscription;
 
-// 租户管理员命令（尚未接入 gRPC，保留实现）
-#[allow(dead_code)]
+// 租户管理员命令
 mod add_tenant_admin;
-#[allow(dead_code)]
 mod remove_tenant_admin;
-#[allow(dead_code)]
 mod update_tenant_admin_role;
 
 pub use activate_tenant::{ActivateTenantCommand, ActivateTenantResponse};
@@ -38,9 +35,6 @@ pub use update_quota::{UpdateQuotaCommand, UpdateQuotaResponse};
 pub use update_tenant::{UpdateTenantCommand, UpdateTenantResponse};
 pub use upgrade_subscription::{UpgradeSubscriptionCommand, UpgradeSubscriptionResponse};
 
-#[allow(unused_imports)]
-pub(crate) use add_tenant_admin::{AddTenantAdminCommand, AddTenantAdminResponse};
-#[allow(unused_imports)]
-pub(crate) use remove_tenant_admin::{RemoveTenantAdminCommand, RemoveTenantAdminResponse};
-#[allow(unused_imports)]
-pub(crate) use update_tenant_admin_role::{UpdateTenantAdminRoleCommand, UpdateTenantAdminRoleResponse};
+pub use add_tenant_admin::{AddTenantAdminCommand, AddTenantAdminResponse};
+pub use remove_tenant_admin::{RemoveTenantAdminCommand, RemoveTenantAdminResponse};
+pub use update_tenant_admin_role::{UpdateTenantAdminRoleCommand, UpdateTenantAdminRoleResponse};

@@ -91,6 +91,23 @@ service TenantService {
   
   // 批量查询租户状态
   rpc BatchGetTenantStatus(BatchGetTenantStatusRequest) returns (BatchGetTenantStatusResponse);
+
+  // ========== 租户管理员 ==========
+
+  // 添加租户管理员
+  rpc AddTenantAdmin(AddTenantAdminRequest) returns (AddTenantAdminResponse);
+
+  // 移除租户管理员
+  rpc RemoveTenantAdmin(RemoveTenantAdminRequest) returns (RemoveTenantAdminResponse);
+
+  // 更新租户管理员角色
+  rpc UpdateTenantAdminRole(UpdateTenantAdminRoleRequest) returns (UpdateTenantAdminRoleResponse);
+
+  // 获取租户管理员
+  rpc GetTenantAdmin(GetTenantAdminRequest) returns (GetTenantAdminResponse);
+
+  // 列表查询租户管理员
+  rpc ListTenantAdmins(ListTenantAdminsRequest) returns (ListTenantAdminsResponse);
 }
 
 // ========== 租户相关消息 ==========
@@ -412,4 +429,73 @@ message BatchGetTenantStatusRequest {
 
 message BatchGetTenantStatusResponse {
   map<string, GetTenantStatusResponse> statuses = 1;  // 租户状态映射
+}
+
+// ========== 租户管理员相关消息 ==========
+
+// 租户管理员实体
+message TenantAdmin {
+  string id = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+  string role = 4;                                    // Owner / Admin / BillingAdmin
+  string invited_by = 5;
+  google.protobuf.Timestamp invited_at = 6;
+  bool is_active = 7;
+  AuditInfo audit_info = 90;
+}
+
+// 添加租户管理员
+message AddTenantAdminRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string role = 3;
+  string invited_by = 4;
+}
+
+message AddTenantAdminResponse {
+  string id = 1;
+}
+
+// 移除租户管理员
+message RemoveTenantAdminRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+}
+
+message RemoveTenantAdminResponse {
+  bool success = 1;
+}
+
+// 更新租户管理员角色
+message UpdateTenantAdminRoleRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string new_role = 3;
+}
+
+message UpdateTenantAdminRoleResponse {
+  bool success = 1;
+}
+
+// 获取租户管理员
+message GetTenantAdminRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+}
+
+message GetTenantAdminResponse {
+  TenantAdmin admin = 1;
+}
+
+// 列表查询租户管理员
+message ListTenantAdminsRequest {
+  string tenant_id = 1;
+  int32 page = 100;
+  int32 page_size = 101;
+}
+
+message ListTenantAdminsResponse {
+  repeated TenantAdmin items = 1;
+  int64 total_count = 2;
 }

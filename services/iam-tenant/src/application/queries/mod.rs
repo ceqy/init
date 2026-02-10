@@ -8,10 +8,8 @@ mod get_tenant;
 mod list_quotas;
 mod list_tenants;
 
-// 租户管理员查询（尚未接入 gRPC，保留实现）
-#[allow(dead_code)]
+// 租户管理员查询
 mod get_tenant_admin;
-#[allow(dead_code)]
 mod list_tenant_admins;
 
 pub use get_config::{ConfigDto, GetConfigQuery};
@@ -22,7 +20,5 @@ pub use get_tenant::{GetTenantQuery, TenantDto};
 pub use list_quotas::{ListQuotasQuery, ListQuotasResponse};
 pub use list_tenants::{ListTenantsQuery, ListTenantsResponse};
 
-#[allow(unused_imports)]
-pub(crate) use get_tenant_admin::{GetTenantAdminQuery, TenantAdminDto};
-#[allow(unused_imports)]
-pub(crate) use list_tenant_admins::{ListTenantAdminsQuery, ListTenantAdminsResponse};
+pub use get_tenant_admin::{GetTenantAdminQuery, TenantAdminDto};
+pub use list_tenant_admins::{ListTenantAdminsQuery, ListTenantAdminsResponse};

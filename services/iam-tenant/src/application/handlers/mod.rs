@@ -16,12 +16,9 @@ mod update_quota_handler;
 mod update_tenant_handler;
 mod upgrade_subscription_handler;
 
-// 租户管理员处理器（尚未接入 gRPC，保留实现）
-#[allow(dead_code)]
+// 租户管理员处理器
 mod add_tenant_admin_handler;
-#[allow(dead_code)]
 mod remove_tenant_admin_handler;
-#[allow(dead_code)]
 mod update_tenant_admin_role_handler;
 
 // 查询处理器
@@ -33,10 +30,8 @@ mod get_tenant_handler;
 mod list_quotas_handler;
 mod list_tenants_handler;
 
-// 租户管理员查询处理器（尚未接入 gRPC，保留实现）
-#[allow(dead_code)]
+// 租户管理员查询处理器
 mod get_tenant_admin_handler;
-#[allow(dead_code)]
 mod list_tenant_admins_handler;
 
 // 导出命令处理器
@@ -63,3 +58,10 @@ pub use get_subscription_handler::GetSubscriptionHandler;
 pub use get_tenant_handler::GetTenantHandler;
 pub use list_quotas_handler::ListQuotasHandler;
 pub use list_tenants_handler::ListTenantsHandler;
+
+// 导出租户管理员处理器
+pub use add_tenant_admin_handler::AddTenantAdminHandler;
+pub use remove_tenant_admin_handler::RemoveTenantAdminHandler;
+pub use update_tenant_admin_role_handler::UpdateTenantAdminRoleHandler;
+pub use get_tenant_admin_handler::GetTenantAdminHandler;
+pub use list_tenant_admins_handler::ListTenantAdminsHandler;

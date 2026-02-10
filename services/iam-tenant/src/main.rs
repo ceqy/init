@@ -130,6 +130,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(PostgresFeatureFlagRepository::new(pool.clone()));
         let config_repo: Arc<dyn TenantConfigRepository> =
             Arc::new(PostgresTenantConfigRepository::new(pool.clone()));
+        let admin_repo: Arc<dyn TenantAdminRepository> =
+            Arc::new(PostgresTenantAdminRepository::new(pool.clone()));
 
         // 组装 EventStoreRepository（审计查询用）
         let _event_store_repo: Arc<dyn EventStoreRepository> =
@@ -188,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             quota_repo,
             feature_flag_repo,
             config_repo,
+            admin_repo,
             token_service,
             tenant_cache,
             event_publisher,
