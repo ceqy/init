@@ -7,15 +7,23 @@ use uuid::Uuid;
 use crate::application::commands::{UpgradeSubscriptionCommand, UpgradeSubscriptionResponse};
 use crate::domain::entities::TenantId;
 use crate::domain::unit_of_work::UnitOfWorkFactory;
+use crate::infrastructure::events::EventPublisher;
 
 /// 升级订阅命令处理器
 pub struct UpgradeSubscriptionHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
+    event_publisher: Arc<dyn EventPublisher>,
 }
 
 impl UpgradeSubscriptionHandler {
-    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
-        Self { uow_factory }
+    pub fn new(
+        uow_factory: Arc<dyn UnitOfWorkFactory>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        Self {
+            uow_factory,
+            event_publisher,
+        }
     }
 
     pub async fn handle(
@@ -47,13 +55,15 @@ impl UpgradeSubscriptionHandler {
         let new_plan = SubscriptionPlan::from_str(&command.new_plan_type)
             .map_err(|e| AppError::validation(format!("Invalid plan type: {}", e)))?;
 
-        subscription.upgrade(new_plan)?;
+        let event = subscription.upgrade(new_plan)?;
 
         // 5. 保存更新
         uow.subscriptions().update(&subscription).await?;
 
         // 6. 提交事务
         uow.commit().await?;
+
+        self.event_publisher.publish(event.into()).await;
 
         info!("Subscription upgraded successfully for tenant: {}", tenant_id);
 

@@ -77,6 +77,23 @@ use crate::infrastructure::singleflight::Singleflight;
 
 use super::conversions::{to_audit_info, to_timestamp, to_timestamp_opt};
 
+/// 将 AppError 映射为语义正确的 gRPC Status
+fn app_error_to_status(err: errors::AppError) -> Status {
+    use errors::AppError;
+    match &err {
+        AppError::NotFound(_) => Status::not_found(err.to_string()),
+        AppError::Validation(_) => Status::invalid_argument(err.to_string()),
+        AppError::Conflict(_) => Status::already_exists(err.to_string()),
+        AppError::Forbidden(_) => Status::permission_denied(err.to_string()),
+        AppError::Unauthorized(_) | AppError::Unauthenticated(_) => {
+            Status::unauthenticated(err.to_string())
+        }
+        AppError::FailedPrecondition(_) => Status::failed_precondition(err.to_string()),
+        AppError::ResourceExhausted(_) => Status::resource_exhausted(err.to_string()),
+        _ => Status::internal(err.to_string()),
+    }
+}
+
 /// TenantService gRPC 服务实现
 #[derive(Clone)]
 pub struct TenantServiceImpl {
@@ -219,9 +236,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = CreateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to create tenant: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoCreateTenantResponse { id: result.id }))
     }
@@ -237,9 +252,7 @@ impl TenantService for TenantServiceImpl {
         let query = GetTenantQuery { id: req.id };
 
         let handler = GetTenantHandler::new(self.tenant_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Tenant not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         // 转换为 proto Tenant
         let tenant = Tenant {
@@ -288,9 +301,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = UpdateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to update tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoUpdateTenantResponse { success: true }))
     }
@@ -307,9 +318,7 @@ impl TenantService for TenantServiceImpl {
         let command = DeleteTenantCommand { id: req.id };
 
         let handler = DeleteTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to delete tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoDeleteTenantResponse { success: true }))
     }
@@ -338,9 +347,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = ListTenantsHandler::new(self.tenant_repo.clone());
-        let result = handler.handle(query).await.map_err(|e| {
-            Status::internal(format!("Failed to list tenants: {}", e))
-        })?;
+        let result = handler.handle(query).await.map_err(app_error_to_status)?;
 
         // 转换为 proto Tenant 列表
         let items = result
@@ -619,7 +626,7 @@ impl TenantService for TenantServiceImpl {
             new_plan_type: req.new_plan_id,
         };
 
-        let handler = UpgradeSubscriptionHandler::new(self.uow_factory.clone());
+        let handler = UpgradeSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to upgrade subscription: {}", e))
         })?;
@@ -642,7 +649,7 @@ impl TenantService for TenantServiceImpl {
             new_plan_id: req.new_plan_id,
         };
 
-        let handler = DowngradeSubscriptionHandler::new(self.uow_factory.clone());
+        let handler = DowngradeSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to downgrade subscription: {}", e))
         })?;
@@ -892,7 +899,7 @@ impl TenantService for TenantServiceImpl {
             resource_type: req.resource_type,
         };
 
-        let handler = ResetQuotaHandler::new(self.uow_factory.clone());
+        let handler = ResetQuotaHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to reset quota: {}", e))
         })?;
@@ -1011,7 +1018,7 @@ impl TenantService for TenantServiceImpl {
             enabled: req.enabled,
         };
 
-        let handler = ToggleFeatureHandler::new(self.uow_factory.clone());
+        let handler = ToggleFeatureHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to toggle feature: {}", e))
         })?;
@@ -1075,7 +1082,7 @@ impl TenantService for TenantServiceImpl {
             })?,
         };
 
-        let handler = UpdateConfigHandler::new(self.uow_factory.clone());
+        let handler = UpdateConfigHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to update config: {}", e))
         })?;

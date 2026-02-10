@@ -6,16 +6,25 @@ use uuid::Uuid;
 
 use crate::application::commands::{ToggleFeatureCommand, ToggleFeatureResponse};
 use crate::domain::entities::{FeatureFlag, TenantId};
+use crate::domain::events::FeatureFlagEvent;
 use crate::domain::unit_of_work::UnitOfWorkFactory;
+use crate::infrastructure::events::EventPublisher;
 
 /// 切换功能开关命令处理器
 pub struct ToggleFeatureHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
+    event_publisher: Arc<dyn EventPublisher>,
 }
 
 impl ToggleFeatureHandler {
-    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
-        Self { uow_factory }
+    pub fn new(
+        uow_factory: Arc<dyn UnitOfWorkFactory>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        Self {
+            uow_factory,
+            event_publisher,
+        }
     }
 
     pub async fn handle(&self, command: ToggleFeatureCommand) -> AppResult<ToggleFeatureResponse> {
@@ -39,25 +48,48 @@ impl ToggleFeatureHandler {
             .find_by_tenant_and_key(&tenant_id, &command.feature_key)
             .await?;
 
-        match feature {
+        let event = match feature {
             Some(mut f) => {
                 // 更新现有功能开关 - 设置为指定状态
                 if f.enabled != command.enabled {
-                    f.toggle()?;
+                    let event = f.toggle()?;
+                    uow.feature_flags().update(&f).await?;
+                    info!("Feature flag updated: {}", f.id);
+                    Some(event)
+                } else {
+                    uow.feature_flags().update(&f).await?;
+                    info!("Feature flag unchanged: {}", f.id);
+                    None
                 }
-                uow.feature_flags().update(&f).await?;
-                info!("Feature flag updated: {}", f.id);
             }
             None => {
                 // 创建新功能开关
-                let new_feature = FeatureFlag::new(tenant_id, command.feature_key, command.enabled)?;
+                let new_feature = FeatureFlag::new(tenant_id.clone(), command.feature_key.clone(), command.enabled)?;
+                let event = if command.enabled {
+                    FeatureFlagEvent::Enabled {
+                        id: new_feature.id.to_string(),
+                        tenant_id: tenant_id.to_string(),
+                        feature_key: command.feature_key.clone(),
+                    }
+                } else {
+                    FeatureFlagEvent::Disabled {
+                        id: new_feature.id.to_string(),
+                        tenant_id: tenant_id.to_string(),
+                        feature_key: command.feature_key.clone(),
+                    }
+                };
                 uow.feature_flags().save(&new_feature).await?;
                 info!("Feature flag created: {}", new_feature.id);
+                Some(event)
             }
-        }
+        };
 
         // 4. 提交事务
         uow.commit().await?;
+
+        if let Some(event) = event {
+            self.event_publisher.publish(event.into()).await;
+        }
 
         Ok(ToggleFeatureResponse { success: true })
     }

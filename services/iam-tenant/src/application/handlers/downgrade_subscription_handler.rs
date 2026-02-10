@@ -7,15 +7,23 @@ use uuid::Uuid;
 use crate::application::commands::{DowngradeSubscriptionCommand, DowngradeSubscriptionResponse};
 use crate::domain::entities::{SubscriptionPlan, TenantId};
 use crate::domain::unit_of_work::UnitOfWorkFactory;
+use crate::infrastructure::events::EventPublisher;
 
 /// 降级订阅命令处理器
 pub struct DowngradeSubscriptionHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
+    event_publisher: Arc<dyn EventPublisher>,
 }
 
 impl DowngradeSubscriptionHandler {
-    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
-        Self { uow_factory }
+    pub fn new(
+        uow_factory: Arc<dyn UnitOfWorkFactory>,
+        event_publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
+        Self {
+            uow_factory,
+            event_publisher,
+        }
     }
 
     pub async fn handle(
@@ -50,13 +58,15 @@ impl DowngradeSubscriptionHandler {
             .ok_or_else(|| AppError::not_found("Subscription not found"))?;
 
         // 5. 降级订阅
-        subscription.downgrade(new_plan)?;
+        let event = subscription.downgrade(new_plan)?;
 
         // 6. 保存订阅
         uow.subscriptions().update(&subscription).await?;
 
         // 7. 提交事务
         uow.commit().await?;
+
+        self.event_publisher.publish(event.into()).await;
 
         info!("Subscription downgraded successfully for tenant: {}", tenant_id);
 
