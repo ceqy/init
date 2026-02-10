@@ -300,8 +300,8 @@ impl MigrationManager {
         for migration in sorted_migrations {
             if applied_versions.contains(&migration.version) {
                 // 验证校验和
-                if let Some(record) = applied.iter().find(|r| r.version == migration.version) {
-                    if record.checksum != migration.checksum {
+                if let Some(record) = applied.iter().find(|r| r.version == migration.version)
+                    && record.checksum != migration.checksum {
                         result.errors.push(MigrationError {
                             version: migration.version,
                             name: migration.name.clone(),
@@ -309,7 +309,6 @@ impl MigrationManager {
                         });
                         continue;
                     }
-                }
                 result.skipped.push(migration.version);
                 continue;
             }

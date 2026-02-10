@@ -173,6 +173,7 @@ pub struct BackgroundHealthChecker<H: HealthCheck> {
     /// 健康状态回调
     on_healthy: Option<Box<dyn Fn() + Send + Sync>>,
     /// 不健康状态回调
+    #[allow(clippy::type_complexity)]
     on_unhealthy: Option<Box<dyn Fn(&str) + Send + Sync>>,
 }
 
@@ -233,11 +234,10 @@ impl<H: HealthCheck + 'static> BackgroundHealthChecker<H> {
                             consecutive_failures = 0;
                             consecutive_successes += 1;
 
-                            if consecutive_successes >= config.success_threshold {
-                                if let Some(ref callback) = on_healthy {
+                            if consecutive_successes >= config.success_threshold
+                                && let Some(ref callback) = on_healthy {
                                     callback();
                                 }
-                            }
 
                             debug!(
                                 component = checker.component_name(),
@@ -250,11 +250,10 @@ impl<H: HealthCheck + 'static> BackgroundHealthChecker<H> {
 
                             let error_msg = check_result.error().unwrap_or("Unknown error");
 
-                            if consecutive_failures >= config.failure_threshold {
-                                if let Some(ref callback) = on_unhealthy {
+                            if consecutive_failures >= config.failure_threshold
+                                && let Some(ref callback) = on_unhealthy {
                                     callback(error_msg);
                                 }
-                            }
 
                             error!(
                                 component = checker.component_name(),
@@ -268,11 +267,10 @@ impl<H: HealthCheck + 'static> BackgroundHealthChecker<H> {
                         consecutive_successes = 0;
                         consecutive_failures += 1;
 
-                        if consecutive_failures >= config.failure_threshold {
-                            if let Some(ref callback) = on_unhealthy {
+                        if consecutive_failures >= config.failure_threshold
+                            && let Some(ref callback) = on_unhealthy {
                                 callback("Health check timed out");
                             }
-                        }
 
                         error!(
                             component = checker.component_name(),

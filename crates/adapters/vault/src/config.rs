@@ -5,8 +5,10 @@ use serde::Deserialize;
 /// 支持的环境类型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Environment {
     /// 开发环境
+    #[default]
     Dev,
     /// 预发布环境
     Staging,
@@ -16,6 +18,7 @@ pub enum Environment {
 
 impl Environment {
     /// 从字符串解析环境类型
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "dev" | "development" => Some(Self::Dev),
@@ -43,11 +46,6 @@ impl Environment {
     }
 }
 
-impl Default for Environment {
-    fn default() -> Self {
-        Self::Dev
-    }
-}
 
 impl std::fmt::Display for Environment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

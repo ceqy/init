@@ -39,22 +39,19 @@ pub struct ServiceInstance {
 /// 服务状态
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum ServiceStatus {
     /// 健康
     Healthy,
     /// 不健康
     Unhealthy,
     /// 启动中
+    #[default]
     Starting,
     /// 停止中
     Stopping,
 }
 
-impl Default for ServiceStatus {
-    fn default() -> Self {
-        Self::Starting
-    }
-}
 
 /// 服务注册配置
 #[derive(Debug, Clone)]

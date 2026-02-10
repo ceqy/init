@@ -231,11 +231,10 @@ impl Infrastructure {
             )
             .with_compression(compression);
 
-        if let Some(user) = &config.user {
-            if let Some(password) = &config.password {
+        if let Some(user) = &config.user
+            && let Some(password) = &config.password {
                 ch_config = ch_config.with_auth(user, password.expose_secret());
             }
-        }
 
         if let Some(cluster_name) = &config.cluster_name {
             ch_config = ch_config.with_cluster(cluster_name, replicas);

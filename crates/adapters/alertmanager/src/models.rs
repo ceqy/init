@@ -7,10 +7,12 @@ use std::collections::HashMap;
 /// 告警严重级别
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum AlertSeverity {
     /// 严重
     Critical,
     /// 警告
+    #[default]
     Warning,
     /// 信息
     Info,
@@ -26,11 +28,6 @@ impl AlertSeverity {
     }
 }
 
-impl Default for AlertSeverity {
-    fn default() -> Self {
-        Self::Warning
-    }
-}
 
 /// 告警状态
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -68,11 +68,10 @@ impl AlertmanagerConfig {
         if !self.endpoint.is_empty() {
             return self.endpoint.clone();
         }
-        if let Some(url) = &self.url {
-            if !url.is_empty() {
+        if let Some(url) = &self.url
+            && !url.is_empty() {
                 return url.clone();
             }
-        }
         if let (Some(host), Some(port)) = (&self.host, self.port) {
             return format!("http://{}:{}", host, port);
         }

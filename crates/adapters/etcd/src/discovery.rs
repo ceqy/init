@@ -301,8 +301,8 @@ impl ServiceDiscovery {
                             .to_string();
 
                         let mut cache = cache.write().await;
-                        if let Some(instances) = cache.get_mut(&service_name_owned) {
-                            if let Some(pos) = instances.iter().position(|i| i.id == instance_id) {
+                        if let Some(instances) = cache.get_mut(&service_name_owned)
+                            && let Some(pos) = instances.iter().position(|i| i.id == instance_id) {
                                 let removed = instances.remove(pos);
                                 info!(
                                     service = %service_name_owned,
@@ -312,7 +312,6 @@ impl ServiceDiscovery {
                                     "Service instance removed"
                                 );
                             }
-                        }
                     }
                 }
             }

@@ -377,8 +377,8 @@ fn parse_xread_response(value: Value) -> AppResult<Vec<StreamMessage>> {
 
     if let Value::Array(streams) = value {
         for stream_data in streams {
-            if let Value::Array(parts) = stream_data {
-                if parts.len() >= 2 {
+            if let Value::Array(parts) = stream_data
+                && parts.len() >= 2 {
                     let stream_name = match &parts[0] {
                         Value::BulkString(s) => String::from_utf8_lossy(s).to_string(),
                         _ => continue,
@@ -386,8 +386,8 @@ fn parse_xread_response(value: Value) -> AppResult<Vec<StreamMessage>> {
 
                     if let Value::Array(entries) = &parts[1] {
                         for entry in entries {
-                            if let Value::Array(entry_parts) = entry {
-                                if entry_parts.len() >= 2 {
+                            if let Value::Array(entry_parts) = entry
+                                && entry_parts.len() >= 2 {
                                     let id = match &entry_parts[0] {
                                         Value::BulkString(s) => String::from_utf8_lossy(s).to_string(),
                                         _ => continue,
@@ -412,11 +412,9 @@ fn parse_xread_response(value: Value) -> AppResult<Vec<StreamMessage>> {
                                         fields,
                                     });
                                 }
-                            }
                         }
                     }
                 }
-            }
         }
     }
 
@@ -429,8 +427,8 @@ fn parse_xpending_response(value: Value) -> AppResult<Vec<PendingMessage>> {
 
     if let Value::Array(entries) = value {
         for entry in entries {
-            if let Value::Array(parts) = entry {
-                if parts.len() >= 4 {
+            if let Value::Array(parts) = entry
+                && parts.len() >= 4 {
                     let id = match &parts[0] {
                         Value::BulkString(s) => String::from_utf8_lossy(s).to_string(),
                         _ => continue,
@@ -455,7 +453,6 @@ fn parse_xpending_response(value: Value) -> AppResult<Vec<PendingMessage>> {
                         delivery_count,
                     });
                 }
-            }
         }
     }
 
@@ -468,8 +465,8 @@ fn parse_xclaim_response(value: Value, stream: &str) -> AppResult<Vec<StreamMess
 
     if let Value::Array(entries) = value {
         for entry in entries {
-            if let Value::Array(parts) = entry {
-                if parts.len() >= 2 {
+            if let Value::Array(parts) = entry
+                && parts.len() >= 2 {
                     let id = match &parts[0] {
                         Value::BulkString(s) => String::from_utf8_lossy(s).to_string(),
                         _ => continue,
@@ -494,7 +491,6 @@ fn parse_xclaim_response(value: Value, stream: &str) -> AppResult<Vec<StreamMess
                         fields,
                     });
                 }
-            }
         }
     }
 

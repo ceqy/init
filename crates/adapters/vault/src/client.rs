@@ -97,10 +97,11 @@ impl VaultClient {
     /// Check if Vault is accessible
     pub async fn health_check(&self) -> AppResult<bool> {
         // Try to read a non-existent path to verify connectivity
-        // A 404 error means Vault is accessible but path doesn't exist (which is fine)
+        // A 404 means path doesn't exist, 403 means no permission — both confirm Vault is reachable
         match self.get_secret("health-check-probe").await {
             Ok(_) => Ok(true),
-            Err(AppError::NotFound(_)) => Ok(true), // 404 is fine for health check
+            Err(AppError::NotFound(_)) => Ok(true),
+            Err(AppError::Forbidden(_)) => Ok(true),
             Err(e) => Err(e),
         }
     }
