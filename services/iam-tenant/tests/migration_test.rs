@@ -16,7 +16,7 @@ async fn run_migrations() -> Result<(), Box<dyn std::error::Error>> {
     println!("  IAM-Tenant 数据库迁移工具");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 
-    // 0. 加载 .env.local - 从工作区根目录加载
+    // 0. 加载 .env.local - 从工作区根目录加载（提供 Vault 凭证）
     let env_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -29,21 +29,16 @@ async fn run_migrations() -> Result<(), Box<dyn std::error::Error>> {
         println!("[INFO] 已加载 .env.local");
     }
 
-    // 优先使用 DATABASE_URL 环境变量（允许手动覆盖）
-    // 否则通过 Vault 加载配置获取数据库 URL
-    let db_url = if let Ok(url) = std::env::var("DATABASE_URL") {
-        println!("[INFO] 使用 DATABASE_URL 环境变量");
-        url
-    } else {
-        println!("[INFO] DATABASE_URL 未设置，从 Vault 加载配置...");
-        let config_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("config")
-            .to_string_lossy()
-            .to_string();
-        let app_config = config::AppConfig::load(&config_dir).await
-            .map_err(|e| format!("配置加载失败: {}", e))?;
-        app_config.database.url.expose_secret().clone()
-    };
+    // 通过 Vault 加载配置获取数据库 URL
+    // .env.local 中的 DATABASE_URL 仅供 sqlx CLI 使用，迁移统一走 Vault
+    println!("[INFO] 从 Vault 加载数据库配置...");
+    let config_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("config")
+        .to_string_lossy()
+        .to_string();
+    let app_config = config::AppConfig::load(&config_dir).await
+        .map_err(|e| format!("配置加载失败: {}", e))?;
+    let db_url = app_config.database.url.expose_secret().clone();
 
     println!("\n[STEP 1/3] 连接数据库...");
     let display_url = mask_password(&db_url);
