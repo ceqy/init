@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use async_trait::async_trait;
 use common::UserId;
 use errors::AppResult;
@@ -6,6 +5,7 @@ use errors::AppResult;
 use crate::domain::entities::{TenantAdmin, TenantAdminId, TenantId};
 
 /// TenantAdmin 仓储接口
+#[allow(dead_code)]
 #[async_trait]
 pub trait TenantAdminRepository: Send + Sync {
     /// 根据 ID 查找租户管理员

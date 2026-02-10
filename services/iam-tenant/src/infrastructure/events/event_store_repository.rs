@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! 事件存储仓库
 //!
 //! 提供事件查询功能（审计用）
@@ -9,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 /// 存储的领域事件
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct StoredEvent {
     pub id: Uuid,
@@ -21,6 +21,7 @@ pub struct StoredEvent {
 }
 
 /// 事件查询参数
+#[allow(dead_code)]
 #[derive(Debug, Default)]
 pub struct EventQuery {
     pub tenant_id: Option<Uuid>,
@@ -34,6 +35,7 @@ pub struct EventQuery {
 }
 
 /// 事件存储仓库 trait
+#[allow(dead_code)]
 #[async_trait]
 pub trait EventStoreRepository: Send + Sync {
     /// 查询事件
@@ -53,6 +55,7 @@ pub trait EventStoreRepository: Send + Sync {
 }
 
 /// PostgreSQL 事件存储仓库实现
+#[allow(dead_code)]
 pub struct PostgresEventStoreRepository {
     pool: PgPool,
 }

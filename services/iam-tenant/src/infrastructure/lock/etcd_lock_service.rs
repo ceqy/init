@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use crate::domain::services::lock::LockService;
 use adapter_etcd::EtcdClient;
 use async_trait::async_trait;
@@ -8,6 +7,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, error};
 
 /// Etcd 分布式锁服务
+#[allow(dead_code)]
 pub struct EtcdLockService {
     client: Arc<Mutex<EtcdClient>>,
 }

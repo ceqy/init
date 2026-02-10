@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! 事件发布器
 //!
 //! 提供租户领域事件的发布功能
@@ -92,6 +91,7 @@ pub trait EventPublisher: Send + Sync {
     async fn publish(&self, event: TenantDomainEvent);
 
     /// 批量发布事件
+    #[allow(dead_code)]
     async fn publish_all(&self, events: Vec<TenantDomainEvent>) {
         for event in events {
             self.publish(event).await;
@@ -100,10 +100,12 @@ pub trait EventPublisher: Send + Sync {
 }
 
 /// 内存事件总线实现（用于测试）
+#[allow(dead_code)]
 pub struct InMemoryEventBus {
     events: Arc<RwLock<Vec<TenantDomainEvent>>>,
 }
 
+#[allow(dead_code)]
 impl InMemoryEventBus {
     pub fn new() -> Self {
         Self {
@@ -142,6 +144,7 @@ impl EventPublisher for InMemoryEventBus {
 }
 
 /// NoOp 事件发布器（用于禁用事件发布）
+#[allow(dead_code)]
 pub struct NoOpEventPublisher;
 
 #[async_trait]

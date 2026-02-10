@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 // services/iam-tenant/src/domain/entities/feature_flag.rs
 
 use common::AuditInfo;
@@ -31,6 +30,7 @@ pub struct FeatureFlag {
     pub audit_info: AuditInfo,
 }
 
+#[allow(dead_code)]
 impl FeatureFlag {
     // ========================================================
     // 工厂方法

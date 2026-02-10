@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! 租户缓存实现
 //!
 //! 为高频查询提供 Redis 缓存支持
@@ -20,6 +19,7 @@ const QUOTA_PREFIX: &str = "tenant:quota:";
 const FEATURE_FLAG_PREFIX: &str = "tenant:feature:";
 
 /// 租户配置缓存 key 前缀
+#[allow(dead_code)]
 const CONFIG_PREFIX: &str = "tenant:config:";
 
 /// 租户状态缓存 TTL（5 分钟）
@@ -32,6 +32,7 @@ const QUOTA_TTL_SECS: u64 = 60;
 const FEATURE_FLAG_TTL_SECS: u64 = 600;
 
 /// 配置缓存 TTL（10 分钟）
+#[allow(dead_code)]
 const CONFIG_TTL_SECS: u64 = 600;
 
 /// 缓存的租户状态
@@ -58,6 +59,7 @@ pub struct CachedFeatureFlag {
 }
 
 /// 租户缓存 trait
+#[allow(dead_code)]
 #[async_trait]
 pub trait TenantCache: Send + Sync {
     // ========== 租户状态缓存 ==========
@@ -137,6 +139,7 @@ pub struct RedisTenantCache {
     cache: Arc<dyn CachePort>,
 }
 
+#[allow(dead_code)]
 impl RedisTenantCache {
     pub fn new(cache: Arc<dyn CachePort>) -> Self {
         Self { cache }
@@ -309,6 +312,7 @@ impl TenantCache for RedisTenantCache {
 }
 
 /// 空操作缓存实现（用于测试或禁用缓存场景）
+#[allow(dead_code)]
 pub struct NoOpTenantCache;
 
 #[async_trait]

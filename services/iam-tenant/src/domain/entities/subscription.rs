@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 // services/iam-tenant/src/domain/entities/subscription.rs
 
 use chrono::{DateTime, Utc};
@@ -44,6 +43,7 @@ pub struct Subscription {
     pub audit_info: AuditInfo,
 }
 
+#[allow(dead_code)]
 impl Subscription {
     // ========================================================
     // 工厂方法

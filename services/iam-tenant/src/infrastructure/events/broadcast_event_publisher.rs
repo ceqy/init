@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! 广播事件发布器
 //!
 //! 将事件广播给所有注册的发布者
@@ -33,6 +32,7 @@ impl BroadcastEventPublisher {
     }
 
     /// 创建带优先级的广播发布器
+    #[allow(dead_code)]
     pub fn with_priority(
         critical: Vec<Arc<dyn EventPublisher>>,
         optional: Vec<Arc<dyn EventPublisher>>,

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 // services/iam-tenant/src/domain/repositories/mod.rs
 
 mod feature_flag_repository;

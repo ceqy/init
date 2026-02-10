@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! 领域实体
 
 pub mod tenant;

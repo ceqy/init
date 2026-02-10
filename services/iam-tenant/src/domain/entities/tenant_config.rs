@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 // services/iam-tenant/src/domain/entities/tenant_config.rs
 
 use common::AuditInfo;
@@ -28,6 +27,7 @@ pub struct TenantConfig {
     pub audit_info: AuditInfo,
 }
 
+#[allow(dead_code)]
 impl TenantConfig {
     // ========================================================
     // 工厂方法

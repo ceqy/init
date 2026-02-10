@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 // services/iam-tenant/src/domain/entities/tenant_quota.rs
 
 use chrono::{DateTime, Utc};
@@ -34,6 +33,7 @@ pub struct TenantQuota {
     pub audit_info: AuditInfo,
 }
 
+#[allow(dead_code)]
 impl TenantQuota {
     // ========================================================
     // 工厂方法
