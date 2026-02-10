@@ -186,9 +186,7 @@ impl TenantServiceImpl {
     async fn require_tenant_operable(&self, tenant_id: &str) -> Result<(), Status> {
         let query = GetTenantQuery { id: tenant_id.to_string() };
         let handler = GetTenantHandler::new(self.tenant_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Tenant not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         match dto.status.as_str() {
             "DELETED" => Err(Status::failed_precondition("Tenant has been deleted")),
@@ -397,9 +395,7 @@ impl TenantService for TenantServiceImpl {
         let command = ActivateTenantCommand { id: req.id };
 
         let handler = ActivateTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to activate tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoActivateTenantResponse { success: true }))
     }
@@ -419,9 +415,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = SuspendTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to suspend tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoSuspendTenantResponse { success: true }))
     }
@@ -441,9 +435,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = StartTrialHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to start trial: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoStartTrialResponse {
             success: true,
@@ -463,9 +455,7 @@ impl TenantService for TenantServiceImpl {
         let command = ResumeTenantCommand { id: req.id };
 
         let handler = ResumeTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to resume tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoResumeTenantResponse { success: true }))
     }
@@ -482,9 +472,7 @@ impl TenantService for TenantServiceImpl {
         let command = StartOffboardingCommand { id: req.id };
 
         let handler = StartOffboardingHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to start offboarding: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoStartOffboardingResponse { success: true }))
     }
@@ -501,9 +489,7 @@ impl TenantService for TenantServiceImpl {
         let command = ArchiveTenantCommand { id: req.id };
 
         let handler = ArchiveTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to archive tenant: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoArchiveTenantResponse { success: true }))
     }
@@ -520,9 +506,7 @@ impl TenantService for TenantServiceImpl {
         let command = MarkPaymentOverdueCommand { id: req.id };
 
         let handler = MarkPaymentOverdueHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to mark payment overdue: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoMarkPaymentOverdueResponse { success: true }))
     }
@@ -542,9 +526,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = MigrateRegionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to migrate region: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoMigrateRegionResponse { success: true }))
     }
@@ -570,9 +552,7 @@ impl TenantService for TenantServiceImpl {
         let handler = CreateSubscriptionHandler::new(
             self.uow_factory.clone(),
         );
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to create subscription: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoCreateSubscriptionResponse { id: result.id }))
     }
@@ -590,9 +570,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = GetSubscriptionHandler::new(self.subscription_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Subscription not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let subscription = Subscription {
             id: dto.id,
@@ -627,9 +605,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = UpgradeSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to upgrade subscription: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoUpgradeSubscriptionResponse { success: true }))
     }
@@ -650,9 +626,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = DowngradeSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to downgrade subscription: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoDowngradeSubscriptionResponse { success: true }))
     }
@@ -673,9 +647,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = CancelSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to cancel subscription: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoCancelSubscriptionResponse { success: true }))
     }
@@ -695,9 +667,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = RenewSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to renew subscription: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         let new_period_end = chrono::DateTime::parse_from_rfc3339(&result.new_period_end)
             .map(|dt| to_timestamp(dt.with_timezone(&chrono::Utc)))
@@ -800,9 +770,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = UpdateQuotaHandler::new(self.uow_factory.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to update quota: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         // 使缓存失效
         if let Err(e) = self.tenant_cache.invalidate_quota(&tenant_id, &quota_key).await {
@@ -829,9 +797,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = GetQuotaHandler::new(self.quota_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Quota not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let quota = TenantQuota {
             id: dto.id,
@@ -862,9 +828,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = ListQuotasHandler::new(self.quota_repo.clone());
-        let result = handler.handle(query).await.map_err(|e| {
-            Status::internal(format!("Failed to list quotas: {}", e))
-        })?;
+        let result = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let items = result
             .items
@@ -900,9 +864,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = ResetQuotaHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to reset quota: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoResetQuotaResponse { success: true }))
     }
@@ -982,9 +944,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = GetFeatureFlagHandler::new(self.feature_flag_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Feature flag not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let feature_flag = FeatureFlag {
             id: dto.id,
@@ -1019,9 +979,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = ToggleFeatureHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to toggle feature: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         // 使缓存失效
         if let Err(e) = self.tenant_cache.invalidate_feature_flag(&tenant_id, &feature_key).await {
@@ -1047,9 +1005,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = GetConfigHandler::new(self.config_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Config not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let config = TenantConfig {
             id: dto.id,
@@ -1083,9 +1039,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = UpdateConfigHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to update config: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoUpdateConfigResponse { success: true }))
     }
@@ -1247,9 +1201,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = AddTenantAdminHandler::new(self.uow_factory.clone());
-        let result = handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to add tenant admin: {}", e))
-        })?;
+        let result = handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoAddTenantAdminResponse { id: result.id }))
     }
@@ -1270,9 +1222,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = RemoveTenantAdminHandler::new(self.uow_factory.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to remove tenant admin: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoRemoveTenantAdminResponse { success: true }))
     }
@@ -1294,9 +1244,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = UpdateTenantAdminRoleHandler::new(self.uow_factory.clone());
-        handler.handle(command).await.map_err(|e| {
-            Status::internal(format!("Failed to update tenant admin role: {}", e))
-        })?;
+        handler.handle(command).await.map_err(app_error_to_status)?;
 
         Ok(Response::new(ProtoUpdateTenantAdminRoleResponse { success: true }))
     }
@@ -1316,9 +1264,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = GetTenantAdminHandler::new(self.admin_repo.clone());
-        let dto = handler.handle(query).await.map_err(|e| {
-            Status::not_found(format!("Tenant admin not found: {}", e))
-        })?;
+        let dto = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let admin = ProtoTenantAdmin {
             id: dto.id,
@@ -1352,9 +1298,7 @@ impl TenantService for TenantServiceImpl {
         };
 
         let handler = ListTenantAdminsHandler::new(self.admin_repo.clone());
-        let result = handler.handle(query).await.map_err(|e| {
-            Status::internal(format!("Failed to list tenant admins: {}", e))
-        })?;
+        let result = handler.handle(query).await.map_err(app_error_to_status)?;
 
         let items = result
             .items
