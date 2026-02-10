@@ -10,13 +10,11 @@ use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 续订命令处理器
-#[allow(dead_code)]
 pub struct RenewSubscriptionHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
-#[allow(dead_code)]
 impl RenewSubscriptionHandler {
     pub fn new(
         uow_factory: Arc<dyn UnitOfWorkFactory>,

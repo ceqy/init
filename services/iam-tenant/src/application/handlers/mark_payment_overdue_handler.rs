@@ -9,13 +9,11 @@ use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 标记支付逾期命令处理器
-#[allow(dead_code)]
 pub struct MarkPaymentOverdueHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
-#[allow(dead_code)]
 impl MarkPaymentOverdueHandler {
     pub fn new(
         uow_factory: Arc<dyn UnitOfWorkFactory>,

@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 /// 取消订阅命令
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CancelSubscriptionCommand {
     pub tenant_id: String,
@@ -9,7 +8,6 @@ pub struct CancelSubscriptionCommand {
     pub immediate: bool,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CancelSubscriptionResponse {
     pub success: bool,

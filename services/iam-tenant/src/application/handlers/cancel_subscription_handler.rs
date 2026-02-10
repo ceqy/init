@@ -10,13 +10,11 @@ use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 取消订阅命令处理器
-#[allow(dead_code)]
 pub struct CancelSubscriptionHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
-#[allow(dead_code)]
 impl CancelSubscriptionHandler {
     pub fn new(
         uow_factory: Arc<dyn UnitOfWorkFactory>,

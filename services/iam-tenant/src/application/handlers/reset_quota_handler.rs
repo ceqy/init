@@ -9,12 +9,10 @@ use crate::domain::entities::TenantId;
 use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 /// 重置配额用量命令处理器
-#[allow(dead_code)]
 pub struct ResetQuotaHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
-#[allow(dead_code)]
 impl ResetQuotaHandler {
     pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
         Self { uow_factory }

@@ -9,13 +9,11 @@ use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 开始下线流程命令处理器
-#[allow(dead_code)]
 pub struct StartOffboardingHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
-#[allow(dead_code)]
 impl StartOffboardingHandler {
     pub fn new(
         uow_factory: Arc<dyn UnitOfWorkFactory>,

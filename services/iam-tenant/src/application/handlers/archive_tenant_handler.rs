@@ -9,13 +9,11 @@ use crate::domain::unit_of_work::UnitOfWorkFactory;
 use crate::infrastructure::events::EventPublisher;
 
 /// 归档租户命令处理器
-#[allow(dead_code)]
 pub struct ArchiveTenantHandler {
     uow_factory: Arc<dyn UnitOfWorkFactory>,
     event_publisher: Arc<dyn EventPublisher>,
 }
 
-#[allow(dead_code)]
 impl ArchiveTenantHandler {
     pub fn new(
         uow_factory: Arc<dyn UnitOfWorkFactory>,
