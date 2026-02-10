@@ -6,16 +6,16 @@ use uuid::Uuid;
 
 use crate::application::commands::{DowngradeSubscriptionCommand, DowngradeSubscriptionResponse};
 use crate::domain::entities::{SubscriptionPlan, TenantId};
-use crate::domain::repositories::SubscriptionRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 /// 降级订阅命令处理器
 pub struct DowngradeSubscriptionHandler {
-    subscription_repo: Arc<dyn SubscriptionRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl DowngradeSubscriptionHandler {
-    pub fn new(subscription_repo: Arc<dyn SubscriptionRepository>) -> Self {
-        Self { subscription_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(
@@ -39,18 +39,24 @@ impl DowngradeSubscriptionHandler {
             .parse::<SubscriptionPlan>()
             .map_err(|e| AppError::validation(format!("Invalid plan: {}", e)))?;
 
-        // 3. 查找订阅
-        let mut subscription = self
-            .subscription_repo
+        // 3. 开启事务
+        let uow = self.uow_factory.begin().await?;
+
+        // 4. 查找订阅
+        let mut subscription = uow
+            .subscriptions()
             .find_by_tenant_id(&tenant_id)
             .await?
             .ok_or_else(|| AppError::not_found("Subscription not found"))?;
 
-        // 4. 降级订阅
+        // 5. 降级订阅
         subscription.downgrade(new_plan)?;
 
-        // 5. 保存订阅
-        self.subscription_repo.update(&subscription).await?;
+        // 6. 保存订阅
+        uow.subscriptions().update(&subscription).await?;
+
+        // 7. 提交事务
+        uow.commit().await?;
 
         info!("Subscription downgraded successfully for tenant: {}", tenant_id);
 

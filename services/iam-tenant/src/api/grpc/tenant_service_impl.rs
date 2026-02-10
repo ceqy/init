@@ -492,7 +492,7 @@ impl TenantService for TenantServiceImpl {
             new_plan_type: req.new_plan_id,
         };
 
-        let handler = UpgradeSubscriptionHandler::new(self.subscription_repo.clone());
+        let handler = UpgradeSubscriptionHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to upgrade subscription: {}", e))
         })?;
@@ -515,7 +515,7 @@ impl TenantService for TenantServiceImpl {
             new_plan_id: req.new_plan_id,
         };
 
-        let handler = DowngradeSubscriptionHandler::new(self.subscription_repo.clone());
+        let handler = DowngradeSubscriptionHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to downgrade subscription: {}", e))
         })?;
@@ -613,7 +613,7 @@ impl TenantService for TenantServiceImpl {
             amount: req.amount,
         };
 
-        let handler = UpdateQuotaHandler::new(self.quota_repo.clone());
+        let handler = UpdateQuotaHandler::new(self.uow_factory.clone());
         let result = handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to update quota: {}", e))
         })?;
@@ -809,7 +809,7 @@ impl TenantService for TenantServiceImpl {
             enabled: req.enabled,
         };
 
-        let handler = ToggleFeatureHandler::new(self.feature_flag_repo.clone());
+        let handler = ToggleFeatureHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to toggle feature: {}", e))
         })?;
@@ -873,7 +873,7 @@ impl TenantService for TenantServiceImpl {
             })?,
         };
 
-        let handler = UpdateConfigHandler::new(self.config_repo.clone());
+        let handler = UpdateConfigHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to update config: {}", e))
         })?;
@@ -1037,7 +1037,7 @@ impl TenantService for TenantServiceImpl {
             },
         };
 
-        let handler = AddTenantAdminHandler::new(self.admin_repo.clone());
+        let handler = AddTenantAdminHandler::new(self.uow_factory.clone());
         let result = handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to add tenant admin: {}", e))
         })?;
@@ -1060,7 +1060,7 @@ impl TenantService for TenantServiceImpl {
             user_id: req.user_id,
         };
 
-        let handler = RemoveTenantAdminHandler::new(self.admin_repo.clone());
+        let handler = RemoveTenantAdminHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to remove tenant admin: {}", e))
         })?;
@@ -1084,7 +1084,7 @@ impl TenantService for TenantServiceImpl {
             new_role: req.new_role,
         };
 
-        let handler = UpdateTenantAdminRoleHandler::new(self.admin_repo.clone());
+        let handler = UpdateTenantAdminRoleHandler::new(self.uow_factory.clone());
         handler.handle(command).await.map_err(|e| {
             Status::internal(format!("Failed to update tenant admin role: {}", e))
         })?;

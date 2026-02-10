@@ -6,16 +6,16 @@ use uuid::Uuid;
 
 use crate::application::commands::{ToggleFeatureCommand, ToggleFeatureResponse};
 use crate::domain::entities::{FeatureFlag, TenantId};
-use crate::domain::repositories::FeatureFlagRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 /// 切换功能开关命令处理器
 pub struct ToggleFeatureHandler {
-    feature_repo: Arc<dyn FeatureFlagRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl ToggleFeatureHandler {
-    pub fn new(feature_repo: Arc<dyn FeatureFlagRepository>) -> Self {
-        Self { feature_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(&self, command: ToggleFeatureCommand) -> AppResult<ToggleFeatureResponse> {
@@ -30,9 +30,12 @@ impl ToggleFeatureHandler {
                 .map_err(|e| AppError::validation(format!("Invalid tenant ID: {}", e)))?,
         );
 
-        // 2. 查找或创建功能开关
-        let feature = self
-            .feature_repo
+        // 2. 开启事务
+        let uow = self.uow_factory.begin().await?;
+
+        // 3. 查找或创建功能开关
+        let feature = uow
+            .feature_flags()
             .find_by_tenant_and_key(&tenant_id, &command.feature_key)
             .await?;
 
@@ -42,16 +45,19 @@ impl ToggleFeatureHandler {
                 if f.enabled != command.enabled {
                     f.toggle()?;
                 }
-                self.feature_repo.update(&f).await?;
+                uow.feature_flags().update(&f).await?;
                 info!("Feature flag updated: {}", f.id);
             }
             None => {
                 // 创建新功能开关
                 let new_feature = FeatureFlag::new(tenant_id, command.feature_key, command.enabled)?;
-                self.feature_repo.save(&new_feature).await?;
+                uow.feature_flags().save(&new_feature).await?;
                 info!("Feature flag created: {}", new_feature.id);
             }
         }
+
+        // 4. 提交事务
+        uow.commit().await?;
 
         Ok(ToggleFeatureResponse { success: true })
     }

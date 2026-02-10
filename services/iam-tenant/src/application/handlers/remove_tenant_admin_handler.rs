@@ -6,15 +6,15 @@ use uuid::Uuid;
 
 use crate::application::commands::{RemoveTenantAdminCommand, RemoveTenantAdminResponse};
 use crate::domain::entities::TenantId;
-use crate::domain::repositories::TenantAdminRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 pub struct RemoveTenantAdminHandler {
-    admin_repo: Arc<dyn TenantAdminRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl RemoveTenantAdminHandler {
-    pub fn new(admin_repo: Arc<dyn TenantAdminRepository>) -> Self {
-        Self { admin_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(
@@ -37,20 +37,26 @@ impl RemoveTenantAdminHandler {
                 .map_err(|e| AppError::validation(format!("Invalid user_id: {}", e)))?,
         );
 
-        let admin = self
-            .admin_repo
+        // 开启事务
+        let uow = self.uow_factory.begin().await?;
+
+        let admin = uow
+            .tenant_admins()
             .find_by_tenant_and_user(&tenant_id, &user_id)
             .await?
             .ok_or_else(|| AppError::not_found("TenantAdmin not found"))?;
 
         // Cannot remove the owner
         if admin.is_owner() {
+            uow.rollback().await?;
             return Err(AppError::validation(
                 "Cannot remove the owner. Transfer ownership first.",
             ));
         }
 
-        self.admin_repo.delete(&admin.id).await?;
+        uow.tenant_admins().delete(&admin.id).await?;
+
+        uow.commit().await?;
 
         info!(admin_id = %admin.id, "TenantAdmin removed");
 

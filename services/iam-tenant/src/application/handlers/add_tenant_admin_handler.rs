@@ -6,15 +6,15 @@ use uuid::Uuid;
 
 use crate::application::commands::{AddTenantAdminCommand, AddTenantAdminResponse};
 use crate::domain::entities::{AdminRole, TenantAdmin, TenantId};
-use crate::domain::repositories::TenantAdminRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 pub struct AddTenantAdminHandler {
-    admin_repo: Arc<dyn TenantAdminRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl AddTenantAdminHandler {
-    pub fn new(admin_repo: Arc<dyn TenantAdminRepository>) -> Self {
-        Self { admin_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(&self, command: AddTenantAdminCommand) -> AppResult<AddTenantAdminResponse> {
@@ -33,12 +33,16 @@ impl AddTenantAdminHandler {
         let user_id = Uuid::parse_str(&command.user_id)
             .map_err(|e| AppError::validation(format!("Invalid user_id: {}", e)))?;
 
+        // 开启事务
+        let uow = self.uow_factory.begin().await?;
+
         // Check if already an admin
-        let existing = self
-            .admin_repo
+        let existing = uow
+            .tenant_admins()
             .find_by_tenant_and_user(&tenant_id, &common::UserId(user_id))
             .await?;
         if existing.is_some() {
+            uow.rollback().await?;
             return Err(AppError::conflict("User is already an admin of this tenant"));
         }
 
@@ -57,7 +61,9 @@ impl AddTenantAdminHandler {
         let admin = TenantAdmin::new(tenant_id, user_id, role, invited_by)
             .map_err(|e| AppError::validation(e.to_string()))?;
 
-        self.admin_repo.save(&admin).await?;
+        uow.tenant_admins().save(&admin).await?;
+
+        uow.commit().await?;
 
         info!(admin_id = %admin.id, "TenantAdmin created");
 

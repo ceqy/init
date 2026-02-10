@@ -6,16 +6,16 @@ use uuid::Uuid;
 
 use crate::application::commands::{UpgradeSubscriptionCommand, UpgradeSubscriptionResponse};
 use crate::domain::entities::TenantId;
-use crate::domain::repositories::SubscriptionRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 /// 升级订阅命令处理器
 pub struct UpgradeSubscriptionHandler {
-    subscription_repo: Arc<dyn SubscriptionRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl UpgradeSubscriptionHandler {
-    pub fn new(subscription_repo: Arc<dyn SubscriptionRepository>) -> Self {
-        Self { subscription_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(
@@ -30,24 +30,30 @@ impl UpgradeSubscriptionHandler {
                 .map_err(|e| AppError::validation(format!("Invalid tenant ID: {}", e)))?,
         );
 
-        // 2. 查找订阅
-        let mut subscription = self
-            .subscription_repo
+        // 2. 开启事务
+        let uow = self.uow_factory.begin().await?;
+
+        // 3. 查找订阅
+        let mut subscription = uow
+            .subscriptions()
             .find_by_tenant_id(&tenant_id)
             .await?
             .ok_or_else(|| AppError::not_found("Subscription not found"))?;
 
-        // 3. 升级订阅 - 解析新套餐类型
+        // 4. 升级订阅
         use crate::domain::entities::SubscriptionPlan;
         use std::str::FromStr;
-        
+
         let new_plan = SubscriptionPlan::from_str(&command.new_plan_type)
             .map_err(|e| AppError::validation(format!("Invalid plan type: {}", e)))?;
-        
+
         subscription.upgrade(new_plan)?;
 
-        // 4. 保存更新
-        self.subscription_repo.update(&subscription).await?;
+        // 5. 保存更新
+        uow.subscriptions().update(&subscription).await?;
+
+        // 6. 提交事务
+        uow.commit().await?;
 
         info!("Subscription upgraded successfully for tenant: {}", tenant_id);
 

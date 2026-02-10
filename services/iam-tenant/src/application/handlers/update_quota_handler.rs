@@ -6,16 +6,16 @@ use uuid::Uuid;
 
 use crate::application::commands::{UpdateQuotaCommand, UpdateQuotaResponse};
 use crate::domain::entities::TenantId;
-use crate::domain::repositories::TenantQuotaRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 /// 更新配额命令处理器
 pub struct UpdateQuotaHandler {
-    quota_repo: Arc<dyn TenantQuotaRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl UpdateQuotaHandler {
-    pub fn new(quota_repo: Arc<dyn TenantQuotaRepository>) -> Self {
-        Self { quota_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(&self, command: UpdateQuotaCommand) -> AppResult<UpdateQuotaResponse> {
@@ -36,10 +36,14 @@ impl UpdateQuotaHandler {
         );
 
         // 3. 原子递增使用量（避免 TOCTOU 竞态条件）
-        let quota = self
-            .quota_repo
+        let uow = self.uow_factory.begin().await?;
+
+        let quota = uow
+            .quotas()
             .atomic_increment(&tenant_id, &command.resource_type, command.amount)
             .await?;
+
+        uow.commit().await?;
 
         info!("Quota updated atomically: {}, new usage: {}", quota.id, quota.current_usage);
 

@@ -6,15 +6,15 @@ use uuid::Uuid;
 
 use crate::application::commands::{UpdateTenantAdminRoleCommand, UpdateTenantAdminRoleResponse};
 use crate::domain::entities::{AdminRole, TenantId};
-use crate::domain::repositories::TenantAdminRepository;
+use crate::domain::unit_of_work::UnitOfWorkFactory;
 
 pub struct UpdateTenantAdminRoleHandler {
-    admin_repo: Arc<dyn TenantAdminRepository>,
+    uow_factory: Arc<dyn UnitOfWorkFactory>,
 }
 
 impl UpdateTenantAdminRoleHandler {
-    pub fn new(admin_repo: Arc<dyn TenantAdminRepository>) -> Self {
-        Self { admin_repo }
+    pub fn new(uow_factory: Arc<dyn UnitOfWorkFactory>) -> Self {
+        Self { uow_factory }
     }
 
     pub async fn handle(
@@ -43,8 +43,11 @@ impl UpdateTenantAdminRoleHandler {
             .parse()
             .map_err(|_| AppError::validation(format!("Invalid role: {}", command.new_role)))?;
 
-        let mut admin = self
-            .admin_repo
+        // 开启事务
+        let uow = self.uow_factory.begin().await?;
+
+        let mut admin = uow
+            .tenant_admins()
             .find_by_tenant_and_user(&tenant_id, &user_id)
             .await?
             .ok_or_else(|| AppError::not_found("TenantAdmin not found"))?;
@@ -53,7 +56,9 @@ impl UpdateTenantAdminRoleHandler {
             .change_role(new_role)
             .map_err(|e| AppError::validation(e.to_string()))?;
 
-        self.admin_repo.update(&admin).await?;
+        uow.tenant_admins().update(&admin).await?;
+
+        uow.commit().await?;
 
         info!(admin_id = %admin.id, "TenantAdmin role updated");
 
