@@ -44,9 +44,7 @@ mod list_tenant_admins_handler;
 
 // 导出命令处理器
 pub use activate_tenant_handler::ActivateTenantHandler;
-#[allow(unused_imports)]
 pub use archive_tenant_handler::ArchiveTenantHandler;
-#[allow(unused_imports)]
 pub use cancel_subscription_handler::CancelSubscriptionHandler;
 pub use check_feature_enabled_handler::CheckFeatureEnabledHandler;
 pub use check_quota_handler::CheckQuotaHandler;
@@ -54,17 +52,11 @@ pub use create_subscription_handler::CreateSubscriptionHandler;
 pub use create_tenant_handler::CreateTenantHandler;
 pub use delete_tenant_handler::DeleteTenantHandler;
 pub use downgrade_subscription_handler::DowngradeSubscriptionHandler;
-#[allow(unused_imports)]
 pub use mark_payment_overdue_handler::MarkPaymentOverdueHandler;
-#[allow(unused_imports)]
 pub use migrate_region_handler::MigrateRegionHandler;
-#[allow(unused_imports)]
 pub use renew_subscription_handler::RenewSubscriptionHandler;
-#[allow(unused_imports)]
 pub use reset_quota_handler::ResetQuotaHandler;
-#[allow(unused_imports)]
 pub use resume_tenant_handler::ResumeTenantHandler;
-#[allow(unused_imports)]
 pub use start_offboarding_handler::StartOffboardingHandler;
 pub use start_trial_handler::StartTrialHandler;
 pub use suspend_tenant_handler::SuspendTenantHandler;

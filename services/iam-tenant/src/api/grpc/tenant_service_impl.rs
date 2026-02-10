@@ -9,18 +9,23 @@ use tonic::{Request, Response, Status};
 use super::cuba::iam::tenant::{
     tenant_service_server::TenantService,
     // 请求类型
-    ActivateTenantRequest, AddTenantAdminRequest, BatchGetTenantStatusRequest,
+    ActivateTenantRequest, AddTenantAdminRequest, ArchiveTenantRequest,
+    BatchGetTenantStatusRequest, CancelSubscriptionRequest,
     CheckFeatureEnabledRequest, CheckQuotaRequest, CreateSubscriptionRequest,
     CreateTenantRequest, DeleteTenantRequest, DowngradeSubscriptionRequest, GetConfigRequest,
     GetFeatureFlagRequest, GetQuotaRequest, GetSubscriptionRequest, GetTenantAdminRequest,
     GetTenantRequest, GetTenantStatusRequest, ListQuotasRequest, ListTenantAdminsRequest,
-    ListTenantsRequest, RemoveTenantAdminRequest, StartTrialRequest, SuspendTenantRequest,
+    ListTenantsRequest, MarkPaymentOverdueRequest, MigrateRegionRequest,
+    RemoveTenantAdminRequest, RenewSubscriptionRequest, ResetQuotaRequest,
+    ResumeTenantRequest, StartOffboardingRequest, StartTrialRequest, SuspendTenantRequest,
     ToggleFeatureRequest, UpdateConfigRequest, UpdateQuotaRequest, UpdateTenantAdminRoleRequest,
     UpdateTenantRequest, UpgradeSubscriptionRequest,
     // 响应类型 - 使用 Proto 前缀
     ActivateTenantResponse as ProtoActivateTenantResponse,
     AddTenantAdminResponse as ProtoAddTenantAdminResponse,
+    ArchiveTenantResponse as ProtoArchiveTenantResponse,
     BatchGetTenantStatusResponse as ProtoBatchGetTenantStatusResponse,
+    CancelSubscriptionResponse as ProtoCancelSubscriptionResponse,
     CheckFeatureEnabledResponse as ProtoCheckFeatureEnabledResponse,
     CheckQuotaResponse as ProtoCheckQuotaResponse,
     CreateSubscriptionResponse as ProtoCreateSubscriptionResponse,
@@ -37,6 +42,12 @@ use super::cuba::iam::tenant::{
     ListQuotasResponse as ProtoListQuotasResponse,
     ListTenantAdminsResponse as ProtoListTenantAdminsResponse,
     ListTenantsResponse as ProtoListTenantsResponse,
+    MarkPaymentOverdueResponse as ProtoMarkPaymentOverdueResponse,
+    MigrateRegionResponse as ProtoMigrateRegionResponse,
+    RenewSubscriptionResponse as ProtoRenewSubscriptionResponse,
+    ResetQuotaResponse as ProtoResetQuotaResponse,
+    ResumeTenantResponse as ProtoResumeTenantResponse,
+    StartOffboardingResponse as ProtoStartOffboardingResponse,
     StartTrialResponse as ProtoStartTrialResponse,
     SuspendTenantResponse as ProtoSuspendTenantResponse,
     ToggleFeatureResponse as ProtoToggleFeatureResponse,
@@ -433,6 +444,104 @@ impl TenantService for TenantServiceImpl {
         }))
     }
 
+    async fn resume_tenant(
+        &self,
+        request: Request<ResumeTenantRequest>,
+    ) -> Result<Response<ProtoResumeTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:resume")?;
+
+        let req = request.into_inner();
+
+        let command = ResumeTenantCommand { id: req.id };
+
+        let handler = ResumeTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to resume tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoResumeTenantResponse { success: true }))
+    }
+
+    async fn start_offboarding(
+        &self,
+        request: Request<StartOffboardingRequest>,
+    ) -> Result<Response<ProtoStartOffboardingResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:offboard")?;
+
+        let req = request.into_inner();
+
+        let command = StartOffboardingCommand { id: req.id };
+
+        let handler = StartOffboardingHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to start offboarding: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoStartOffboardingResponse { success: true }))
+    }
+
+    async fn archive_tenant(
+        &self,
+        request: Request<ArchiveTenantRequest>,
+    ) -> Result<Response<ProtoArchiveTenantResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:archive")?;
+
+        let req = request.into_inner();
+
+        let command = ArchiveTenantCommand { id: req.id };
+
+        let handler = ArchiveTenantHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to archive tenant: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoArchiveTenantResponse { success: true }))
+    }
+
+    async fn mark_payment_overdue(
+        &self,
+        request: Request<MarkPaymentOverdueRequest>,
+    ) -> Result<Response<ProtoMarkPaymentOverdueResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:update")?;
+
+        let req = request.into_inner();
+
+        let command = MarkPaymentOverdueCommand { id: req.id };
+
+        let handler = MarkPaymentOverdueHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to mark payment overdue: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoMarkPaymentOverdueResponse { success: true }))
+    }
+
+    async fn migrate_region(
+        &self,
+        request: Request<MigrateRegionRequest>,
+    ) -> Result<Response<ProtoMigrateRegionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "tenant:migrate")?;
+
+        let req = request.into_inner();
+
+        let command = MigrateRegionCommand {
+            id: req.id,
+            new_region_id: req.new_region_id,
+        };
+
+        let handler = MigrateRegionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to migrate region: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoMigrateRegionResponse { success: true }))
+    }
+
     // ========== 订阅管理 ==========
 
     async fn create_subscription(
@@ -539,6 +648,58 @@ impl TenantService for TenantServiceImpl {
         })?;
 
         Ok(Response::new(ProtoDowngradeSubscriptionResponse { success: true }))
+    }
+
+    async fn cancel_subscription(
+        &self,
+        request: Request<CancelSubscriptionRequest>,
+    ) -> Result<Response<ProtoCancelSubscriptionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "subscription:cancel")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = CancelSubscriptionCommand {
+            tenant_id: req.tenant_id,
+            immediate: req.immediate,
+        };
+
+        let handler = CancelSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to cancel subscription: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoCancelSubscriptionResponse { success: true }))
+    }
+
+    async fn renew_subscription(
+        &self,
+        request: Request<RenewSubscriptionRequest>,
+    ) -> Result<Response<ProtoRenewSubscriptionResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "subscription:renew")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = RenewSubscriptionCommand {
+            tenant_id: req.tenant_id,
+        };
+
+        let handler = RenewSubscriptionHandler::new(self.uow_factory.clone(), self.event_publisher.clone());
+        let result = handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to renew subscription: {}", e))
+        })?;
+
+        let new_period_end = chrono::DateTime::parse_from_rfc3339(&result.new_period_end)
+            .map(|dt| to_timestamp(dt.with_timezone(&chrono::Utc)))
+            .ok();
+
+        Ok(Response::new(ProtoRenewSubscriptionResponse {
+            success: true,
+            new_period_end,
+        }))
     }
 
     // ========== 配额管理 ==========
@@ -714,6 +875,29 @@ impl TenantService for TenantServiceImpl {
             .collect();
 
         Ok(Response::new(ProtoListQuotasResponse { items }))
+    }
+
+    async fn reset_quota(
+        &self,
+        request: Request<ResetQuotaRequest>,
+    ) -> Result<Response<ProtoResetQuotaResponse>, Status> {
+        let claims = self.validate_request_token(&request)?;
+        Self::require_permission(&claims, "quota:reset")?;
+
+        let req = request.into_inner();
+        self.require_tenant_operable(&req.tenant_id).await?;
+
+        let command = ResetQuotaCommand {
+            tenant_id: req.tenant_id,
+            resource_type: req.resource_type,
+        };
+
+        let handler = ResetQuotaHandler::new(self.uow_factory.clone());
+        handler.handle(command).await.map_err(|e| {
+            Status::internal(format!("Failed to reset quota: {}", e))
+        })?;
+
+        Ok(Response::new(ProtoResetQuotaResponse { success: true }))
     }
 
     // ========== 特性开关 ==========

@@ -36,7 +36,22 @@ service TenantService {
   
   // 开始试用
   rpc StartTrial(StartTrialRequest) returns (StartTrialResponse);
-  
+
+  // 恢复租户
+  rpc ResumeTenant(ResumeTenantRequest) returns (ResumeTenantResponse);
+
+  // 开始下线流程
+  rpc StartOffboarding(StartOffboardingRequest) returns (StartOffboardingResponse);
+
+  // 归档租户
+  rpc ArchiveTenant(ArchiveTenantRequest) returns (ArchiveTenantResponse);
+
+  // 标记支付逾期
+  rpc MarkPaymentOverdue(MarkPaymentOverdueRequest) returns (MarkPaymentOverdueResponse);
+
+  // 区域迁移
+  rpc MigrateRegion(MigrateRegionRequest) returns (MigrateRegionResponse);
+
   // ========== 订阅管理 ==========
   
   // 创建订阅
@@ -50,7 +65,13 @@ service TenantService {
   
   // 降级订阅
   rpc DowngradeSubscription(DowngradeSubscriptionRequest) returns (DowngradeSubscriptionResponse);
-  
+
+  // 取消订阅
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse);
+
+  // 续订
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse);
+
   // ========== 配额管理 ==========
   
   // 检查配额（高性能）
@@ -64,7 +85,10 @@ service TenantService {
   
   // 列表查询配额
   rpc ListQuotas(ListQuotasRequest) returns (ListQuotasResponse);
-  
+
+  // 重置配额
+  rpc ResetQuota(ResetQuotaRequest) returns (ResetQuotaResponse);
+
   // ========== 特性开关 ==========
   
   // 检查特性是否启用（高性能）
@@ -429,6 +453,74 @@ message BatchGetTenantStatusRequest {
 
 message BatchGetTenantStatusResponse {
   map<string, GetTenantStatusResponse> statuses = 1;  // 租户状态映射
+}
+
+// 恢复租户
+message ResumeTenantRequest {
+  string id = 1;
+}
+message ResumeTenantResponse {
+  bool success = 1;
+}
+
+// 开始下线流程
+message StartOffboardingRequest {
+  string id = 1;
+}
+message StartOffboardingResponse {
+  bool success = 1;
+}
+
+// 归档租户
+message ArchiveTenantRequest {
+  string id = 1;
+}
+message ArchiveTenantResponse {
+  bool success = 1;
+}
+
+// 标记支付逾期
+message MarkPaymentOverdueRequest {
+  string id = 1;
+}
+message MarkPaymentOverdueResponse {
+  bool success = 1;
+}
+
+// 区域迁移
+message MigrateRegionRequest {
+  string id = 1;
+  string new_region_id = 2;
+}
+message MigrateRegionResponse {
+  bool success = 1;
+}
+
+// 取消订阅
+message CancelSubscriptionRequest {
+  string tenant_id = 1;
+  bool immediate = 2;
+}
+message CancelSubscriptionResponse {
+  bool success = 1;
+}
+
+// 续订
+message RenewSubscriptionRequest {
+  string tenant_id = 1;
+}
+message RenewSubscriptionResponse {
+  bool success = 1;
+  google.protobuf.Timestamp new_period_end = 2;
+}
+
+// 重置配额
+message ResetQuotaRequest {
+  string tenant_id = 1;
+  string resource_type = 2;
+}
+message ResetQuotaResponse {
+  bool success = 1;
 }
 
 // ========== 租户管理员相关消息 ==========
