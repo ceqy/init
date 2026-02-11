@@ -36,7 +36,7 @@ async fn run_migrations() -> Result<(), Box<dyn std::error::Error>> {
         .join("config")
         .to_string_lossy()
         .to_string();
-    let app_config = config::AppConfig::load(&config_dir).await
+    let app_config = config::AppConfig::load(&config_dir, "iam-tenant").await
         .map_err(|e| format!("配置加载失败: {}", e))?;
     let db_url = app_config.database.url.expose_secret().clone();
 

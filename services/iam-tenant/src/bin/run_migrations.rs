@@ -8,8 +8,8 @@ use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 加载配置
-    let config = AppConfig::load("config").await?;
+    // 加载配置（使用 iam-tenant 服务配置）
+    let config = AppConfig::load("config", "iam-tenant").await?;
     
     // 获取数据库 URL
     let database_url = config.database.url.expose_secret();

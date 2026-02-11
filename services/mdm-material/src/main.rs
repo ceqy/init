@@ -41,8 +41,8 @@ pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("mdm_
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
-    run_server(config_dir, |infra: Infrastructure, mut server| async move {
+    // 使用相对路径 "config"，让配置加载器自动查找项目根目录
+    run_server("config", "mdm-material", |infra: Infrastructure, mut server| async move {
         info!("Initializing mdm-material Service...");
 
         let pool = infra.postgres_pool();

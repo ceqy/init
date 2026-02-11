@@ -241,10 +241,10 @@ impl SubscriptionRepository for TxSubscriptionRepository {
         let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
 
         let row = sqlx::query_as::<_, SubscriptionRow>(
-            r#"SELECT id, tenant_id, plan, billing_cycle,
+            r#"SELECT id, tenant_id, plan_id as plan, billing_cycle,
                    current_period_start, current_period_end,
                    stripe_customer_id, stripe_subscription_id,
-                   status, cancel_at_period_end, cancelled_at,
+                   status, cancel_at_period_end, canceled_at,
                    created_at, created_by, updated_at, updated_by
             FROM subscriptions
             WHERE tenant_id = $1 AND status IN ('ACTIVE', 'TRIAL')
@@ -270,10 +270,10 @@ impl SubscriptionRepository for TxSubscriptionRepository {
         let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
         sqlx::query(
             r#"INSERT INTO subscriptions (
-                id, tenant_id, plan, billing_cycle,
+                id, tenant_id, plan_id, billing_cycle,
                 current_period_start, current_period_end,
                 stripe_customer_id, stripe_subscription_id,
-                status, cancel_at_period_end, cancelled_at,
+                status, cancel_at_period_end, canceled_at,
                 created_at, created_by, updated_at, updated_by
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)"#,
         )
@@ -293,10 +293,10 @@ impl SubscriptionRepository for TxSubscriptionRepository {
         let mut guard = self.tx.lock().await;
         let tx = guard.as_mut().ok_or_else(|| AppError::internal("Transaction consumed"))?;
         sqlx::query(
-            r#"UPDATE subscriptions SET plan=$2, billing_cycle=$3,
+            r#"UPDATE subscriptions SET plan_id=$2, billing_cycle=$3,
                 current_period_start=$4, current_period_end=$5,
                 stripe_customer_id=$6, stripe_subscription_id=$7,
-                status=$8, cancel_at_period_end=$9, cancelled_at=$10,
+                status=$8, cancel_at_period_end=$9, canceled_at=$10,
                 updated_at=$11, updated_by=$12
             WHERE id=$1"#,
         )
@@ -708,7 +708,7 @@ struct SubscriptionRow {
     stripe_subscription_id: Option<String>,
     status: String,
     cancel_at_period_end: bool,
-    cancelled_at: Option<chrono::DateTime<chrono::Utc>>,
+    canceled_at: Option<chrono::DateTime<chrono::Utc>>,
     created_at: chrono::DateTime<chrono::Utc>,
     created_by: Option<Uuid>,
     updated_at: chrono::DateTime<chrono::Utc>,
@@ -746,7 +746,7 @@ impl TryFrom<SubscriptionRow> for Subscription {
             stripe_subscription_id: row.stripe_subscription_id,
             status,
             cancel_at_period_end: row.cancel_at_period_end,
-            canceled_at: row.cancelled_at,
+            canceled_at: row.canceled_at,
             audit_info: AuditInfo {
                 created_at: row.created_at,
                 created_by: row.created_by.map(common::UserId),

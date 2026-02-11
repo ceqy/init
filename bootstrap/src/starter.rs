@@ -54,6 +54,10 @@ impl ServiceConfig {
 /// 6. 调用用户提供的闭包构建 gRPC 服务
 /// 7. 启动服务器并处理 graceful shutdown
 ///
+/// # 参数
+/// - `config_dir`: 配置目录路径（通常是 "config"）
+/// - `service_name`: 服务名称（如 "iam-identity"），用于加载服务特定配置
+///
 /// # 示例
 ///
 /// ```ignore
@@ -61,7 +65,7 @@ impl ServiceConfig {
 ///
 /// #[tokio::main]
 /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
-///     run("config", |infra| async move {
+///     run("config", "iam-identity", |infra| async move {
 ///         let service = MyServiceImpl::new(infra.postgres_pool());
 ///         MyServiceServer::new(service)
 ///     }).await
@@ -69,6 +73,7 @@ impl ServiceConfig {
 /// ```
 pub async fn run<F, Fut, S>(
     config_dir: &str,
+    service_name: &str,
     service_builder: F,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
@@ -85,8 +90,8 @@ where
         + 'static,
     S::Future: Send + 'static,
 {
-    // 1. 加载配置
-    let config = AppConfig::load(config_dir).await?;
+    // 1. 加载配置（三层配置：shared.toml → {env}.toml → services/{service}.toml）
+    let config = AppConfig::load(config_dir, service_name).await?;
 
     // 2. 初始化运行时
     let runtime_resources = init_runtime(&config);
@@ -174,14 +179,15 @@ where
 /// 运行多个 gRPC 服务（用于需要注册多个服务的场景）
 pub async fn run_with_services<F, Fut>(
     config_dir: &str,
+    service_name: &str,
     server_builder: F,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     F: FnOnce(Infrastructure, Server) -> Fut,
     Fut: Future<Output = AppResult<()>>,
 {
-    // 1. 加载配置
-    let config = AppConfig::load(config_dir).await?;
+    // 1. 加载配置（三层配置）
+    let config = AppConfig::load(config_dir, service_name).await?;
 
     // 2. 初始化运行时
     let runtime_resources = init_runtime(&config);
@@ -267,14 +273,15 @@ where
 /// 用户只需返回配置好的 `Router`。
 pub async fn run_server<F, Fut>(
     config_dir: &str,
+    service_name: &str,
     server_builder: F,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     F: FnOnce(Infrastructure, Server) -> Fut,
     Fut: Future<Output = Result<tonic::transport::server::Router, Box<dyn std::error::Error>>>,
 {
-    // 1. 加载配置
-    let config = AppConfig::load(config_dir).await?;
+    // 1. 加载配置（三层配置）
+    let config = AppConfig::load(config_dir, service_name).await?;
 
     // 2. 初始化运行时
     let runtime_resources = init_runtime(&config);

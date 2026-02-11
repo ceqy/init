@@ -101,7 +101,7 @@ async fn test_config_load_from_vault() -> Result<(), Box<dyn std::error::Error>>
     load_env();
 
     println!("[STEP 1] 通过 AppConfig::load() 从 Vault 加载配置...");
-    let config = config::AppConfig::load(&config_dir()).await?;
+    let config = config::AppConfig::load(&config_dir(), "iam-tenant").await?;
 
     println!("  OK  配置加载成功");
     println!("       app_name: {}", config.app_name);
@@ -151,7 +151,7 @@ async fn test_postgres_via_vault_config() -> Result<(), Box<dyn std::error::Erro
     load_env();
 
     println!("[STEP 1] 从 Vault 加载数据库配置...");
-    let config = config::AppConfig::load(&config_dir()).await?;
+    let config = config::AppConfig::load(&config_dir(), "iam-tenant").await?;
     let db_url = config.database.url.expose_secret();
     println!("  OK  database.url: {}", mask_url(db_url));
 
@@ -191,7 +191,7 @@ async fn test_redis_via_vault_config() -> Result<(), Box<dyn std::error::Error>>
     load_env();
 
     println!("[STEP 1] 从 Vault 加载 Redis 配置...");
-    let config = config::AppConfig::load(&config_dir()).await?;
+    let config = config::AppConfig::load(&config_dir(), "iam-tenant").await?;
     let redis_url = config.redis.url.expose_secret();
     println!("  OK  redis.url: {}", mask_url(redis_url));
 
@@ -217,7 +217,7 @@ async fn test_etcd_via_vault_config() -> Result<(), Box<dyn std::error::Error>> 
     load_env();
 
     println!("[STEP 1] 从 Vault 加载 Etcd 配置...");
-    let app_config = config::AppConfig::load(&config_dir()).await?;
+    let app_config = config::AppConfig::load(&config_dir(), "iam-tenant").await?;
 
     let etcd_config = app_config.etcd.as_ref().expect("etcd 配置为空，请检查 Vault");
     let url = etcd_config.connection_url();

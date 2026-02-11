@@ -10,7 +10,7 @@ use adapter_clickhouse::{
     CompressionMethod, ReplicaConfig,
 };
 use adapter_etcd::{EtcdClient, EtcdConfig as EtcdAdapterConfig};
-use adapter_kafka::{KafkaEventPublisher, KafkaProducerConfig};
+use adapter_kafka::{KafkaEventPublisher, ProducerConfig, SaslConfig};
 pub use adapter_postgres::PoolStatus;
 use adapter_postgres::{PostgresConfig, ReadWritePool, create_pool};
 use adapter_redis::{RedisCache, create_connection_manager};
@@ -115,18 +115,40 @@ impl Infrastructure {
             "api".to_string(), // audience
         ));
 
-        // 4. 创建 Kafka Producer（可选，带重试）
+        // 4. 创建 Kafka Producer（可选,带重试）
         let kafka_producer =
             if let Some(kafka_config) = config.mq.as_ref().and_then(|mq| mq.kafka.as_ref()) {
-                let producer_config = KafkaProducerConfig::new(&kafka_config.bootstrap_servers)
+                info!(
+                    "Kafka configuration: bootstrap_servers={}, username={:?}, has_password={}",
+                    kafka_config.bootstrap_servers,
+                    kafka_config.username,
+                    kafka_config.password.is_some()
+                );
+                
+                let mut producer_config = ProducerConfig::new(&kafka_config.bootstrap_servers)
                     .with_client_id(&config.app_name);
+                
+                // 配置 SASL 认证
+                if let (Some(username), Some(password)) = (
+                    kafka_config.username.as_ref(),
+                    kafka_config.password.as_ref(),
+                ) {
+                    let sasl = SaslConfig::plain(username, password.expose_secret());
+                    producer_config = producer_config.with_sasl(sasl);
+                    info!("Kafka SASL authentication configured (username: {})", username);
+                } else {
+                    info!("Kafka SASL authentication not configured");
+                }
+                
                 let result = with_retry_optional(&retry_config, "Kafka producer", || {
                     let cfg = producer_config.clone();
-                    async move { KafkaEventPublisher::new(&cfg) }
+                    async move { KafkaEventPublisher::from_producer_config(&cfg) }
                 })
                 .await;
                 if result.is_some() {
-                    info!("Kafka producer created");
+                    info!("Kafka producer created successfully");
+                } else {
+                    info!("Kafka producer creation failed, continuing without Kafka");
                 }
                 result.map(Arc::new)
             } else {

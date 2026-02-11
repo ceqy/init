@@ -36,8 +36,8 @@ pub const FILE_DESCRIPTOR_SET: &[u8] =
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
-    run_server(config_dir, |infra: Infrastructure, mut server: Server| async move {
+    // 使用相对路径 "config"，让配置加载器自动查找项目根目录
+    run_server("config", "iam-tenant", |infra: Infrastructure, mut server: Server| async move {
         // 从 Infrastructure 获取资源
         let pool = infra.postgres_pool();
         let token_service = infra.token_service();

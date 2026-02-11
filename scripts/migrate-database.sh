@@ -1,76 +1,121 @@
 #!/bin/bash
-
-# 统一数据库迁移脚本
-# 通过运行服务的迁移测试来执行数据库迁移
+# 数据库迁移脚本
+# 支持从 Vault 或环境变量读取数据库连接
 
 set -e
 
-# 颜色定义
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-NC='\033[0m'
+SERVICE_NAME=${1:-""}
+OPERATION=${2:-"run"}  # run, revert, info
 
-print_info() {
-    echo -e "${GREEN}[INFO]${NC} $1"
-}
-
-print_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
-}
-
-print_step() {
-    echo -e "${BLUE}[STEP]${NC} $1"
-}
-
-# 显示使用说明
-show_usage() {
-    cat << EOF
-使用方法: $0 <service-name>
-
-示例:
-  $0 iam-tenant    # 运行 iam-tenant 服务的迁移
-  $0 iam-identity  # 运行 iam-identity 服务的迁移
-
-说明:
-  此脚本通过运行服务的迁移测试来执行数据库迁移。
-  测试会自动使用项目的配置系统（crates/config + crates/adapters/vault）
-  从 Vault 获取数据库配置。
-  
-前置条件:
-  1. 已配置 .env.local 文件（Vault 凭证）
-
-EOF
-}
-
-# 检查参数
-if [ $# -eq 0 ]; then
-    print_error "缺少服务名称参数"
-    echo ""
-    show_usage
+if [ -z "$SERVICE_NAME" ]; then
+    echo "Usage: $0 <service-name> [operation]"
+    echo "Example: $0 mdm-material run"
+    echo "Operations: run, revert, info"
     exit 1
 fi
 
-SERVICE_NAME=$1
-SERVICE_PATH="services/$SERVICE_NAME"
+SERVICE_DIR="services/$SERVICE_NAME"
 
-# 检查服务目录是否存在
-if [ ! -d "$SERVICE_PATH" ]; then
-    print_error "服务目录不存在: $SERVICE_PATH"
+if [ ! -d "$SERVICE_DIR" ]; then
+    echo "❌ Service not found: $SERVICE_NAME"
     exit 1
 fi
 
-# 加载 .env.local 文件
-if [ -f .env.local ]; then
-    set -a
-    source .env.local
-    set +a
-fi
+echo "🔧 Running database migration for: $SERVICE_NAME"
 
-# 运行迁移测试
-if cargo test --test migration_test --manifest-path "$SERVICE_PATH/Cargo.toml" -- --nocapture --ignored; then
-    exit 0
+# ============================================================
+# 方案 1：从环境变量读取（优先级最高）
+# ============================================================
+if [ -n "$DATABASE_URL" ]; then
+    echo "✅ Using DATABASE_URL from environment"
+    DB_URL="$DATABASE_URL"
+
+# ============================================================
+# 方案 2：从 Vault 读取
+# ============================================================
+elif [ -n "$VAULT_ADDR" ] && [ -n "$VAULT_TOKEN" ]; then
+    echo "🔐 Reading database URL from Vault..."
+    
+    # 检测环境
+    ENV=${APP_ENV:-"local"}
+    
+    # 从 Vault 读取
+    DB_URL=$(vault kv get -field=url "services/$ENV/$SERVICE_NAME/database" 2>/dev/null)
+    
+    if [ -z "$DB_URL" ]; then
+        echo "❌ Failed to read database URL from Vault"
+        echo "   Path: services/$ENV/$SERVICE_NAME/database"
+        echo ""
+        echo "💡 Fallback options:"
+        echo "   1. Set DATABASE_URL environment variable"
+        echo "   2. Configure Vault: vault kv put services/$ENV/$SERVICE_NAME/database url=..."
+        exit 1
+    fi
+    
+    echo "✅ Database URL loaded from Vault"
+
+# ============================================================
+# 方案 3：从本地配置文件读取（新的三层配置系统）
+# ============================================================
 else
-    print_error "迁移失败"
-    exit 1
+    echo "📄 Reading database URL from local config..."
+    
+    # 优先从 config/local.toml 读取，如果不存在则从 config/shared.toml 读取
+    CONFIG_FILE="config/local.toml"
+    if [ ! -f "$CONFIG_FILE" ]; then
+        CONFIG_FILE="config/shared.toml"
+    fi
+    
+    if [ ! -f "$CONFIG_FILE" ]; then
+        echo "❌ Config file not found: $CONFIG_FILE"
+        echo "   Expected: config/local.toml or config/shared.toml"
+        exit 1
+    fi
+    
+    # 使用 grep 和 sed 提取 database.url（只取第一个匹配）
+    DB_URL=$(grep -A 5 '^\[database\]' "$CONFIG_FILE" | grep '^url' | head -n 1 | sed 's/url = "\(.*\)"/\1/')
+    
+    if [ -z "$DB_URL" ]; then
+        echo "❌ Failed to read database URL from config file: $CONFIG_FILE"
+        exit 1
+    fi
+    
+    echo "✅ Database URL loaded from: $CONFIG_FILE"
 fi
+
+# ============================================================
+# 执行迁移
+# ============================================================
+echo ""
+echo "📊 Migration info:"
+echo "   Service: $SERVICE_NAME"
+echo "   Database: ${DB_URL%%\?*}"  # 隐藏密码
+echo "   Operation: $OPERATION"
+echo ""
+
+cd "$SERVICE_DIR"
+
+case "$OPERATION" in
+    run)
+        echo "🚀 Running migrations..."
+        sqlx migrate run --database-url "$DB_URL"
+        echo "✅ Migrations completed"
+        ;;
+    revert)
+        echo "⏪ Reverting last migration..."
+        sqlx migrate revert --database-url "$DB_URL"
+        echo "✅ Migration reverted"
+        ;;
+    info)
+        echo "📋 Migration status:"
+        sqlx migrate info --database-url "$DB_URL"
+        ;;
+    *)
+        echo "❌ Unknown operation: $OPERATION"
+        echo "Valid operations: run, revert, info"
+        exit 1
+        ;;
+esac
+
+echo ""
+echo "🎉 Done!"

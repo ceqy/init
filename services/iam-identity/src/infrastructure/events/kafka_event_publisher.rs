@@ -6,8 +6,9 @@
 //! - 持久化消息
 
 use crate::infrastructure::events::{EventPublisher, IamDomainEvent};
-use adapter_kafka::{KafkaEventPublisher as InnerPublisher, KafkaProducerConfig};
+use adapter_kafka::{KafkaEventPublisher as InnerPublisher, ProducerConfig, SaslConfig};
 use async_trait::async_trait;
+use secrecy::ExposeSecret;
 use std::time::Duration;
 use tracing::{debug, error, warn};
 
@@ -22,10 +23,16 @@ pub struct KafkaEventPublisher {
 impl KafkaEventPublisher {
     /// 创建新的 Kafka 事件发布器
     pub fn new(config: &config::KafkaConfig, topic: &str) -> Result<Self, errors::AppError> {
-        let producer_config =
-            KafkaProducerConfig::new(&config.bootstrap_servers).with_client_id("iam-identity");
+        let mut producer_config =
+            ProducerConfig::new(&config.bootstrap_servers).with_client_id("iam-identity");
 
-        let inner = InnerPublisher::new(&producer_config)?;
+        // 配置 SASL 认证
+        if let (Some(username), Some(password)) = (&config.username, &config.password) {
+            let sasl = SaslConfig::plain(username, password.expose_secret());
+            producer_config = producer_config.with_sasl(sasl);
+        }
+
+        let inner = InnerPublisher::from_producer_config(&producer_config)?;
 
         Ok(Self {
             inner,

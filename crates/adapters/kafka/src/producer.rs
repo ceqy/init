@@ -61,8 +61,18 @@ impl KafkaEventPublisher {
     pub fn from_producer_config(config: &ProducerConfig) -> AppResult<Self> {
         let mut client_config = ClientConfig::new();
 
-        for (key, value) in config.to_client_config_entries() {
-            client_config.set(&key, &value);
+        let entries = config.to_client_config_entries();
+        
+        // 调试日志:打印所有配置项
+        tracing::info!("Creating Kafka producer with config:");
+        for (key, value) in &entries {
+            // 不打印密码
+            if key.contains("password") {
+                tracing::info!("  {} = [REDACTED]", key);
+            } else {
+                tracing::info!("  {} = {}", key, value);
+            }
+            client_config.set(key, value);
         }
 
         let producer: FutureProducer = client_config

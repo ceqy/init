@@ -42,9 +42,8 @@ pub const FILE_DESCRIPTOR_SET: &[u8] = tonic::include_file_descriptor_set!("iam_
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 使用 bootstrap 统一启动模式
-    let config_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
-    run_server(config_dir, |infra: Infrastructure, mut server| async move {
+    // 使用相对路径 "config"，让配置加载器自动查找项目根目录
+    run_server("config", "iam-access", |infra: Infrastructure, mut server| async move {
         info!("Initializing IAM Access Service...");
 
         // 获取基础设施资源

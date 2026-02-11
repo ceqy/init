@@ -1,9 +1,10 @@
 //! Kafka 事件发布器
 
-use adapter_kafka::{KafkaEventPublisher as InnerPublisher, KafkaProducerConfig};
+use adapter_kafka::{KafkaEventPublisher as InnerPublisher, ProducerConfig, SaslConfig};
 use async_trait::async_trait;
 use errors::{AppError, AppResult};
 use ports::EventPublisher;
+use secrecy::ExposeSecret;
 use serde::Serialize;
 
 /// Kafka 事件发布器 (封装 adapter-kafka)
@@ -14,10 +15,16 @@ pub struct KafkaEventPublisher {
 impl KafkaEventPublisher {
     /// 创建新的 Kafka 事件发布器
     pub fn new(config: &config::KafkaConfig) -> Result<Self, AppError> {
-        let producer_config =
-            KafkaProducerConfig::new(&config.bootstrap_servers).with_client_id("iam-access");
+        let mut producer_config =
+            ProducerConfig::new(&config.bootstrap_servers).with_client_id("iam-access");
 
-        let inner = InnerPublisher::new(&producer_config)?;
+        // 配置 SASL 认证
+        if let (Some(username), Some(password)) = (&config.username, &config.password) {
+            let sasl = SaslConfig::plain(username, password.expose_secret());
+            producer_config = producer_config.with_sasl(sasl);
+        }
+
+        let inner = InnerPublisher::from_producer_config(&producer_config)?;
 
         Ok(Self { inner })
     }
